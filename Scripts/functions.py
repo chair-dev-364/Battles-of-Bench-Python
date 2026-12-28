@@ -282,9 +282,9 @@ def write_file(path, value):
     temp_path = None
     try:
         # finish writing before replacing the old file
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as f:
+        with tempfile.NamedTemporaryFile(mode="wb", dir=path.parent, delete=False) as f:
             temp_path = Path(f.name)
-            f.write(str(value))
+            f.write(content)
         os.replace(temp_path, path)
         return True
     finally:
