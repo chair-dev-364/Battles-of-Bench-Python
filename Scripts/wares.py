@@ -105,6 +105,10 @@ LEGENDS = {
 }
 
 
+BARROW_WEAPONS = {name: story for _, name, story in HEIRLOOMS["Weapons"]}
+BARROW_WEAPONS.update({name: story for group in LEGENDS.values() for _, name, story, _ in group})
+
+
 @dataclass(frozen=True)
 class Ware:
     """One thing on a table: its category, saved fields, price and place."""
@@ -138,18 +142,31 @@ def item_of(category, parts):
     return _parse_inventory_item(list(map(str, parts)), category)
 
 
+def _worth(category, item):
+    if category == "Weapons":
+        from Scripts.functions import get_actual_atk, weapon_crit_damage
+        return get_actual_atk(item) * (1 + .25 * weapon_crit_damage(item) / 100)
+    return item.defense * (1 + item.level_power) ** item.level
+
+
 def worth(category, parts):
     """How strong an item is at its level. Weapons count their critical hits."""
-    if category == "Weapons":
-        _, _, _, level, base, critical, *_ = parts
-        return float(base) * (1 + float(parts[9])) ** int(level) * (1 + .25 * float(critical) / 100)
-    return float(parts[4]) * (1 + float(parts[8])) ** int(parts[3])
+    return _worth(category, item_of(category, parts))
 
 
 def _fields(category, kind, rarity, name, level, power, critical, story, ability, growth, *, substat=("None", 0), refine=0, awake=""):
     """The saved fields of an item whose worth at this level is power."""
     if category == "Weapons":
-        base = max(1, int(power / (1 + growth) ** level / (1 + .25 * critical / 100)))
+        multiplier = (1 + growth) ** level
+        crit_factor = 1 + .25 * critical / 100
+        base = max(1, int(power / multiplier / crit_factor))
+        if BARROW_WEAPONS.get(name) == story:
+            # Equipped attack rounds to an integer. Pick the closest whole
+            # base that cannot create extra worth by repeatedly trading.
+            if round((base + 1) * multiplier) * crit_factor <= power:
+                base += 1
+            elif base > 1 and round(base * multiplier) * crit_factor > power:
+                base -= 1
         parts = kind, rarity, name, level, base, critical, *substat, story, growth, ability, 0, refine, *((awake,) if awake else ())
     else:
         parts = kind, rarity, name, level, max(.01, int(100 * power / (1 + growth) ** level) / 100), story, ability, 0, growth
@@ -331,10 +348,9 @@ def _identity(parts):
     return hashlib.sha256(";;".join(kept).encode()).hexdigest()[:16]
 
 
-def _alike(category, parts, rng, name, *, factor=1.0, rarity=None, trait="", critical=None):
+def _alike(category, parts, given, power, name, *, factor=1.0, rarity=None, trait="", critical=None):
     """Another item with the same level, refinement and bonus stat."""
     kind, title, story, *own = name
-    given = item_of(category, parts)
     same = rarity is None
     rarity = rarity or parts[1]
     if category == "Weapons":
@@ -344,13 +360,15 @@ def _alike(category, parts, rng, name, *, factor=1.0, rarity=None, trait="", cri
     else:
         growth, critical, extra = float(parts[8]), 0, {}
     ability = own[0] if own else trait
-    return _fields(category, kind, rarity, title, given.level, worth(category, parts) * factor, round(critical, 1), story, ability, growth, **extra)
+    return _fields(category, kind, rarity, title, given.level, power * factor, round(critical, 1), story, ability, growth, **extra)
 
 
 def offers(player, holding, day=None):
     """Three open offers for an item, followed by the one under the cloth."""
     day, category, parts = today() if day is None else day, holding.category, holding.parts
     rng = _seeded("barrow", day, getattr(player, "name", ""), _identity(parts))
+    given = item_of(category, parts)
+    power = _worth(category, given)
     step = ORDER.index(SIMILAR.get(parts[1], parts[1])) if SIMILAR.get(parts[1], parts[1]) in ORDER else 0
     names = [name for name in HEIRLOOMS[category] if name[1] != parts[2]]
     pool, traits = rng.sample(names, 4), rng.sample(_traits(), 4)
@@ -361,7 +379,7 @@ def offers(player, holding, day=None):
     for index in range(3):
         # The same worth in another shape: harder hits, or better critical ones.
         critical = min(max(150, float(parts[5])), max(5, float(parts[5]) * (.7, 1.0, 1.35)[index])) if category == "Weapons" else None
-        result.append(_alike(category, parts, rng, pool[index], trait=traits[index], critical=critical))
+        result.append(_alike(category, parts, given, power, pool[index], trait=traits[index], critical=critical))
     luck = rng.random()
     change = -1 if luck < .25 else 1 if luck < .5 else 0
     change = max(-step, min(len(ORDER) - 1 - step, change))
@@ -369,7 +387,7 @@ def offers(player, holding, day=None):
     better = [name for name in LEGENDS.get(ORDER[step + change], ()) if category == "Weapons"]
     if better and rng.random() < .3:
         under = rng.choice(better)
-    result.append(_alike(category, parts, rng, under, factor=COVERED[change], rarity=ORDER[step + change] if change else None, trait=traits[3]))
+    result.append(_alike(category, parts, given, power, under, factor=COVERED[change], rarity=ORDER[step + change] if change else None, trait=traits[3]))
     return [Ware(category, fields, slot=index) for index, fields in enumerate(result)]
 
 

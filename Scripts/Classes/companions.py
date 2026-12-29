@@ -21,6 +21,7 @@ GIFTS = {
 HELPERS = ("shark", "pigeons")
 SHARK_BITE = 30  # percent of attack
 FLOCK, BLEED_TURNS = 3, 2
+BLEED_PERCENT = 2  # maximum percent of the foe's full health per wound
 DIZZY_LIMIT = 25
 PASSANT = 30  # percent more skill damage
 SHOE = 25  # percent of main attacks that stop a plan
@@ -62,10 +63,10 @@ def thrown(state, move, roll=random.random):
 
 
 def bleed(state, enemy, roll=random.random):
-    """Every wound takes 0 to 1% of the health a foe has left, then closes a little."""
+    """Wounds tick against full health, so bleeding stays useful on injured foes."""
     marks = state.marks_of(enemy)
     if not marks.bleeding:
         return 0
-    damage = max(1, round(sum(roll() / 100 * enemy.hp for _ in marks.bleeding)))
+    damage = max(1, round(sum(roll() for _ in marks.bleeding) * enemy.max_hp * BLEED_PERCENT / 100))
     marks.bleeding = [turns - 1 for turns in marks.bleeding if turns > 1]
     return damage

@@ -47,7 +47,7 @@ def internal_modify():
     from Scripts.functions import (
         FRAGMENT_EQUIPPED_OBJECTS, _reset_object, armor, bind, bold, cls, create_fragment,
         cursor, d, format_fragment_stat, fragment, fragment_bracelet, fragment_necklace,
-        fragment_ring, game, get_fragment_main_stat_value, read_terminal_input, head, item, load_binds,
+        fragment_ring, game, item_stat_preview, read_terminal_input, head, item, load_binds,
         load_item, player, read, reset, save_item, setting, spawn_fragment, unbold, update,
         x2, x3, x4, x7, x8, xa, xb, xc, xf, xlorange, xlred,
     )
@@ -266,7 +266,7 @@ def internal_modify():
                 print(
                     f"\n{xa}Spawned item {bold}{spawned_id}{unbold}: "
                     f"{created.name}, Lv {created.level}, "
-                    f"{format_fragment_stat(created.main_stat, get_fragment_main_stat_value(created))}.{reset}"
+                    f"{format_fragment_stat(created.main_stat, item_stat_preview(created, 'Fragments', created.level))}.{reset}"
                 )
                 print(f"{x7}Press any key to continue.{reset}")
                 read_terminal_input(0, 0, expect="key")

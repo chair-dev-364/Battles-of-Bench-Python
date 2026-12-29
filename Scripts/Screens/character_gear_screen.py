@@ -1001,7 +1001,7 @@ def draw_fragment_sets(equipped, catalog, set_index, slot_index, notice, pointer
         character_text(15, 46, f"{ink}{pieces} {api.xf}{count}/3 equipped", 34)
         for offset, (threshold, effects) in enumerate(api.FRAGMENT_SETS[set_name].items()):
             row = 17 + offset
-            summary = ", ".join(api.format_fragment_set_effect(stat, api.scale_fragment_bonus(stat, value))
+            summary = ", ".join(api.format_fragment_set_effect(stat, api.scale_fragment_bonus(stat, value, api.player.level))
                                 for stat, value in effects.items())
             unlocked = count >= threshold
             marker = "✓" if unlocked else "○"

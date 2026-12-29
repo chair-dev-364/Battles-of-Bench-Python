@@ -89,6 +89,7 @@ class DuelState:
     def __init__(self, player, carried=None):
         self.marks, self.marked = Marks(), []
         self.hero = class_of(player)
+        self.at_cap = getattr(player, "level", 1) >= 100
         self.kind = self.hero.key
         self.ranks = learned(player)
         self.mastery = mastery(player, self.ranks)
@@ -164,7 +165,9 @@ class DuelState:
         if self.kind == "warrior":
             own = 20 + 3 * (self.mastery - 5) if self.mastery >= 5 else 0
         else:
-            own = {"ranger": 22, "paladin": 10, "mage": 0}[self.kind] + (self.mastery - 1 if self.kind != "mage" else 0)
+            own = {"ranger": 22 if self.at_cap else 27, "paladin": 10, "mage": 0}[self.kind]
+            if self.kind != "mage":
+                own += self.mastery - 1
         return own + (self.talent("power_left") if self.kind != "mage" else 0)
 
     @property
@@ -178,7 +181,7 @@ class DuelState:
     @property
     def barrier(self):
         """Percent of full health that a fresh Arcane Ward holds."""
-        return 5 + .4 * (self.mastery - 1) + self.talent("power_left") if self.kind == "mage" else 0
+        return (5 if self.at_cap else 4) + .4 * (self.mastery - 1) + self.talent("power_left") if self.kind == "mage" else 0
 
     @property
     def rest(self):
@@ -439,7 +442,8 @@ class DuelState:
         result.notes.append(f"Burning ×{self.burns}.")
 
     def _after_paladin(self, player, move, empowered, result, roll):
-        percent = {"attack": STRIKE_HEAL + self.talent("attack_left"), "skill": 0, "ult": DAWN_HEAL + self.talent("ult_left")}[move]
+        strike, dawn = (STRIKE_HEAL, DAWN_HEAL) if self.at_cap else (.7, 4)
+        percent = {"attack": strike + self.talent("attack_left"), "skill": 0, "ult": dawn + self.talent("ult_left")}[move]
         result.healing = player.total_hp * percent / 100 * (2 if empowered else 1)
         if move == "skill":
             self.weakened = WEAK_HITS + int(self.talent("skill_right"))
@@ -456,7 +460,8 @@ class DuelState:
         venom = 0
         if self.poison:
             self.poison -= 1
-            venom = max(1, round(attack * (POISON + self.talent("skill_left")) / 100 * bite("poison")))
+            poison = POISON if self.at_cap else 16
+            venom = max(1, round(attack * (poison + self.talent("skill_left")) / 100 * bite("poison")))
             if not (self.boons and self.boons.best("spores") and self.burns):
                 return venom, "poison"
         oil = 0

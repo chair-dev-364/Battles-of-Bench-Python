@@ -78,7 +78,7 @@ def swear(player, foe, vows):
     player.duel_state.vows = frozenset(vows)
     player.hp = max(1, player.total_hp // 2) if "half" in vows else player.total_hp
     if "first" in vows:
-        foe.av = 100
+        player.av, foe.av = 0, 100
 
 
 def sicken(player, vows):
@@ -121,7 +121,8 @@ def measure(player, foe, vows=(), form=0.0):
     """
     foe.max_hp = foe.hp = max(4, round(usual_turn(player, foe) * TURNS))
     foe.speed = round(player.speed * PACE, 1)
-    foe.attack = max(1, round(_fair_attack(player, foe, vows) * ease(len(vows)) * (1 + FORM * form), 2))
+    relief = .925 if not vows and player.level < 100 else ease(len(vows))
+    foe.attack = max(1, round(_fair_attack(player, foe, vows) * relief * (1 + FORM * form), 2))
 
 
 class Duel(Journey):

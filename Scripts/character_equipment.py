@@ -140,7 +140,7 @@ def fragment_set_counts(equipped):
 def build_stats(level, gear, *, include_sets=True):
     empty = SimpleNamespace()
     fragments = (gear.get(slot) for slot in api.FRAGMENT_SLOTS)
-    bonuses = api.get_fragment_bonuses(fragments, include_sets=include_sets)
+    bonuses = api.get_fragment_bonuses(fragments, hero_level=level, include_sets=include_sets)
     stats = api.calculate_character_stats(
         level, gear.get("Weapon") or empty, gear.get("Armor") or empty, gear.get("Helmet") or empty, bonuses,
     )

@@ -15,7 +15,9 @@ from Scripts.journeys import Journey
 
 DOORS = 6
 PAY, RISE, GEMS = 1.1, .22, 2  # gold of the first door in ordinary wins, its growth per door, and gems for all six
-FORCE = {1: (1.5, 3.2), 10: (1.5, 3.0), 25: (1.5, 3.0), 51: (1.5, 3.3), 100: (1.5, 5.8)}  # health and attack of a guardian by level
+# Health and attack of a guardian by level.
+FORCE = {1: (1.5, 3.2), 10: (1.5, 3.2), 25: (1.5, 3.9), 51: (1.5, 5.0),
+         80: (1.5, 7.7), 99: (1.5, 10.1), 100: (1.5, 5.8)}
 VERSION = 1
 LONGEST = 400  # nobody makes this many moves on purpose
 

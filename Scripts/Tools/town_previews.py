@@ -19,9 +19,10 @@ def _vend(kind, count):
 
         sets = tuple(FRAGMENT_SETS)
         stats = (("ATK", 20), ("DEF", 8), ("Crit Rate", 3), ("HP", 125))
-        pieces = shops._shown(SimpleNamespace(set_name=sets[i % len(sets)], slot=FRAGMENT_SLOTS[i % len(FRAGMENT_SLOTS)],
-                                             main_stat=stat, main_stat_value=value)
-                              for i in range(count) for stat, value in (stats[i % len(stats)],))
+        samples = (SimpleNamespace(set_name=sets[i % len(sets)], slot=FRAGMENT_SLOTS[i % len(FRAGMENT_SLOTS)],
+                                   main_stat=stat, main_stat_value=value, level=1)
+                   for i in range(count) for stat, value in (stats[i % len(stats)],))
+        pieces = shops._shown(samples, hero_level=100)
     else:
         pieces = (None,) * count
     bought = dict(size=size, pieces=pieces)

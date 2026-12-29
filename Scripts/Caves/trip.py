@@ -25,6 +25,7 @@ DEEPER = .09
 # Every floor also makes them quicker and harder to hurt.
 QUICKER, HARDER = .03, 2
 DRILLED = .76
+TRIP_PRESSURE = {1: 1.49, 2: 1.17, 3: 1.06}
 # How often an ordinary fight has a twist: from the second floor on, and with every floor below it.
 ODD, ODDER = .12, .1
 # Heroes of a high level outgrow ordinary foes. The caves keep up with them.
@@ -474,6 +475,9 @@ class Trip(Journey):
         grown = 1 + KEEP_UP * (self.level / 100) ** 3
         health *= HEALTH * (1 + DEEPER * deep) * awake * (1.25 if "heavy" in self.deals else 1) * (1.15 if "sharp" in self.deals else 1)
         attack *= ATTACK * (1 + DEEPER * .7 * deep) * awake * grown
+        if not self.day and self.level < 100:
+            # Short trips have fewer rooms to wear the hero down.
+            attack *= TRIP_PRESSURE[self.length]
         health *= 1.2 if self.step >= steps.TOUGH else 1
         attack *= 1.08 if self.step >= steps.ROUGH else 1
         quick = min(1.35, 1 + QUICKER * deep) * (1.06 if self.step >= steps.HASTY else 1) * (1.1 if "swift" in self.rules else 1)

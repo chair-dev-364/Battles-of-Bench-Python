@@ -27,9 +27,11 @@ HANDS = 2
 FENCE, STEW, STONE, BRIBE = 12, 25, 15, 1.2
 # Health and attack of the camp's foes: at the first wave, and with every wave after it.
 HEALTH, TOUGHER = .45, .035
-# Attack before and after the flag, by level. Found by playing thousands of runs:
-# about four in five reach the flag, and a little under half hold the last wave.
-FORCE = {1: (3.87, 1.54), 10: (3.29, 1.56), 25: (2.92, 1.57), 51: (4.19, 2.2), 100: (7.95, 4.88)}
+# Attack before and after the flag, by level.
+FORCE = {
+    1: (2.8, 1.25), 10: (2.50, 1.32), 25: (3.05, 1.62), 51: (4.4, 2.65),
+    70: (5.45, 3.45), 80: (5.9, 3.94), 90: (6.35, 4.42), 99: (6.9, 4.8), 100: (7.95, 4.88),
+}
 # What the two strong foes are made of, compared to the others.
 STRONG = {"Drum Major": (1.15, 1.0), "Orc Warchief": (1.15, .95)}
 VERSION = 1

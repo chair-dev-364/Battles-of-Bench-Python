@@ -7,7 +7,7 @@ from functools import lru_cache
 import math
 import random
 
-from Scripts.Classes.roster import BRANCHES, CLASSES, OPENING, unlocked
+from Scripts.Classes.roster import BRANCHES, CLASSES, OPENING, hero_at, unlocked
 from Scripts.Screens import duel_art as art
 from Scripts.Screens.battle_motion import burst, ring
 from Scripts.Screens.canvas import (
@@ -151,7 +151,7 @@ def _hall(room, clock, flare):
 
 def _hall_text(canvas, room, clock, alpha):
     kind = KINDS[room["focus"]]
-    hero = CLASSES[kind]
+    hero = hero_at(kind, room["level"])
     for index, (name, middle) in enumerate(zip(KINDS, CENTERS)):
         other, limits = CLASSES[name], (middle - 14, middle + 16)
         here = index == room["focus"]
@@ -284,7 +284,7 @@ def describe(hero, star, rank):
 
 def _sky_text(canvas, room, clock, alpha):
     kind = KINDS[room["focus"]]
-    hero, ranks, left = CLASSES[kind], room["ranks"][kind], room["left"][kind]
+    hero, ranks, left = hero_at(kind, room["level"]), room["ranks"][kind], room["left"][kind]
     _write(canvas, 3, 4, [("Level ", SOFT), (str(room["level"]), INK, True), (" · ", EDGE), ("one point every 2 levels", SOFT)], alpha)
     counter = f"✦ {left} skill point{'' if left == 1 else 's'} to spend" if left else "✦ Every point is spent"
     _write(canvas, 3, 124 - len(counter), [(counter, GOLD if left else SOFT, bool(left))], alpha)

@@ -57,8 +57,8 @@ def eligible_items(category):
             yield category, number, item, cap - item.level
 
 
-def _stats(item, category, level):
-    value = game.item_stat_preview(item, category, level)
+def _stats(item, category, level, hero_level):
+    value = game.item_stat_preview(item, category, level, hero_level=hero_level)
     if category == "Fragments":
         stat = game.normalize_fragment_stat(item.main_stat)
         # The card names the stat once, so the values carry only their unit.
@@ -68,20 +68,21 @@ def _stats(item, category, level):
     return "ATK" if category == "Weapons" else "DEF", game.format_number(value)
 
 
-def quote(items, levels):
+def quote(items, levels, *, hero_level=None):
     from Scripts.Screens.inventory_screen import inv_type_icon
 
     rows = []
     for category, number, item, remaining in items:
         gain = min(levels, remaining)
         target = item.level + gain
-        stat_name, before = _stats(item, category, item.level)
+        stat_name, before = _stats(item, category, item.level, hero_level)
         substats = 0
         if category == "Fragments":
             substats = max(0, min(3, target // 5) - len(game.get_fragment_substats(item)))
-        rows.append(Upgrade(category, number, item.name, item.level, gain, game.item_upgrade_cost(item, category, gain),
+        cost = game.item_upgrade_cost(item, category, gain, hero_level=hero_level)
+        rows.append(Upgrade(category, number, item.name, item.level, gain, cost,
                             inv_type_icon(item) or "◆", getattr(item, "rarity", None) or ("03" if category == "Fragments" else "08"),
-                            game.get_item_max_level(category), stat_name, before, _stats(item, category, target)[1], substats,
+                            game.get_item_max_level(category), stat_name, before, _stats(item, category, target, hero_level)[1], substats,
                             0 if category == "Fragments" else game.item_stat_preview(item, category, target) - game.item_stat_preview(item, category, item.level)))
     return rows
 
@@ -131,7 +132,7 @@ def purchase(rows, levels, category):
 
 def with_new_substats(rows):
     """Add the substats that upgraded fragments have just received."""
-    return [replace(row, rolled=tuple(game.fragment_substat_labels(game.read_inventory_item(row.number, row.category))[-row.substats:]))
+    return [replace(row, rolled=tuple(game.fragment_substat_labels(game.read_inventory_item(row.number, row.category), game.player.level)[-row.substats:]))
             if row.substats else row for row in rows]
 
 

@@ -6,7 +6,7 @@ import shutil
 import time
 from textwrap import wrap
 
-from Scripts.functions import CHARACTER_MAX_LEVEL, FRAGMENT_SLOTS, RGB, WEAPON_REFINEMENT_MAX
+from Scripts.functions import CHARACTER_MAX_LEVEL, FRAGMENT_SLOTS, RGB, WEAPON_REFINEMENT_MAX, weapon_crit_damage
 from Scripts.console_input import key
 from Scripts.player_colors import (
     BASIC_GRADIENTS, CUSTOM_COLOR, CUSTOM_GRADIENT, DEFAULT_CUSTOM_COLOR, DEFAULT_GRADIENT,
@@ -246,36 +246,6 @@ def _character():
         else:
             EXP_BAR += EMPTY_SEG
 
-    # make dodge, effect res, life steal and regen work normally
-
-    # dodge rate = base dodge + (dodge from item) - (enemy accuracy debuff)
-    # base dodge rate is 2% and 0.1% per player level
-    base_dodge = 2 + (player.level * 0.1)
-    # for every 10 levels in armor, +0.3% dodge rate
-    armor_dodge = (getattr(armor, "level", 0) // 10) * 0.3
-    # weapon if substat if dodge, add the same
-    weapon_dodge = 0
-    if getattr(item, "substat", None) == "Dodge":
-        weapon_dodge = item.substat_value
-    # headwear dodge functions exactly like armor
-    head_dodge = (getattr(head, "level", 0) // 10) * 0.3
-    player.dodge = base_dodge + armor_dodge + weapon_dodge + head_dodge
-    player.dodge = round(player.dodge, 1)
-    del base_dodge, armor_dodge, weapon_dodge, head_dodge
-
-    # let's do effect res
-    # effect res has a x% chance to negate enemy debuffs (if negation fails, its potency is reduced by x% instead)
-    # for every 1 player level => 0.2% effect res
-    base_effect_res = player.level * 0.2
-    # armor gives 1% effect res per 20 levels
-    armor_effect_res = (getattr(armor, "level", 0) // 20) * 1
-    # headwear gives 1% effect res per 20 levels
-    head_effect_res = (getattr(head, "level", 0) // 20) * 1
-    # bonus effect res, random stuff
-    bonus_effect_res = 0
-    # so finally,
-    player.effect_res = base_effect_res + armor_effect_res + head_effect_res + bonus_effect_res
-    del base_effect_res, armor_effect_res, head_effect_res, bonus_effect_res
 
     # life steal
     # base life steal is 0
@@ -301,17 +271,6 @@ def _character():
     bonus_life_steal = 0
     player.life_steal = base_life_steal + weapon_life_steal + bonus_life_steal
 
-    # regeneration is the percentage of your max hp you heal back after each battle round
-    # base is 0.2% max hp regen after each battle round
-    base_regen = 0.2
-    # if weapon substat is regen, add the same
-    weapon_regen = 0
-    if getattr(item, "substat", None) == "Regeneration":
-        weapon_regen = item.substat_value
-    # any bonuses:
-    bonus_regen = 0
-    player.regen = base_regen + weapon_regen + bonus_regen
-    del base_regen, weapon_regen, bonus_regen
 
     # make total atk, def and hp actually global
     player.total_dmg = totaldmg
@@ -407,15 +366,15 @@ def _character():
 [32;60H{reset}★ 
 [32;62H{RGB}173;216;225mFragment DEF{x8}--{xb}{bold}{char_round(abilitydef + player.bonus_def)} pp{reset}
 [33;60H{reset}⊗ 
-[33;62H{RGB}173;216;225mDodge Rate{x8}----{xb}{bold}{char_round(player.dodge)}%{reset}
+[33;62H{RGB}173;216;225mEffective DEF{x8}-{xb}{bold}{char_round(totaldef)}%{reset}
 [29;101H{reset}♥ 
 [29;103H{RGB}255;203;204mBase HP{x8}---------{xlred}{bold}{char_round(basehp)}{reset}
 [30;101H{reset}♡ 
 [30;103H{RGB}255;203;204mBonus HP{x8}--------{xlred}{bold}{char_round(abilityhp + player.bonus_hp)}{reset}
 [31;101H{reset}⬣ 
-[31;103H{RGB}255;203;204mEffect RES{x8}------{xlred}{bold}{char_round(round(player.effect_res))}%{reset}
+[31;103H{RGB}255;203;204mHealing received{xlred}{bold}×{player.healing_received_multiplier:g}{reset}
 [32;101H{reset}↺ 
-[32;103H{RGB}255;203;204mRegeneration{x8}----{xlred}{bold}{char_round(round(player.regen,1))}%{reset}
+[32;103H{RGB}255;203;204mHit (fragments){x8}-{xlred}{bold}×{player.damage_taken_multiplier:g}{reset}
 [33;101H{reset}⸕ 
 [33;103H{RGB}255;203;204mLife Steal{x8}------{xlred}{bold}{char_round(round(player.life_steal,1))}%{reset}
 [36;3H{x7}╰────────────────────────────────────╯{reset}
@@ -517,8 +476,8 @@ def equipment_excerpt(text, width):
 
 def draw_equipment_panels(focus=None, hovered=None):
     from Scripts.functions import (
-        armor, head, item, FRAGMENT_EQUIPPED_OBJECTS, FRAGMENT_SETS, bold, reset, rgb, x7, x8, xa, xb, xf,
-        xlred, xlyellow, format_fragment_set_effect, scale_fragment_bonus,
+        armor, head, item, effective_weapon_base, FRAGMENT_EQUIPPED_OBJECTS, FRAGMENT_SETS, bold, reset, rgb, x7, x8, xa, xb, xf,
+        xlred, xlyellow, format_fragment_set_effect, player, scale_fragment_bonus,
     )
     from Scripts.character_equipment import fragment_set_counts
     from Scripts.Screens.inventory_screen import inv_type_icon
@@ -559,8 +518,8 @@ def draw_equipment_panels(focus=None, hovered=None):
             rarity = rarity_names.get(getattr(obj, "rarity", ""), "Common")
             data_rows = [[top + 2, "☆ Rarity", rarity]]
             if weapon:
-                stats = [("⇲ Base ATK", equipment_number(getattr(obj, "atk", 0))),
-                         ("𐫰 Crit DMG", equipment_number(getattr(obj, "atkcrit", 0)) + "%"),
+                stats = [("⇲ Base ATK", equipment_number(effective_weapon_base(obj))),
+                         ("𐫰 Crit DMG", equipment_number(weapon_crit_damage(obj)) + "%"),
                          ("🟃 Substat", equipment_number(getattr(obj, "substat_value", 0)) + " " + str(getattr(obj, "substat", "None"))),
                          ("⌬ Level", str(getattr(obj, "level", 0))),
                          ("♆ Growth", equipment_number(100 * float(getattr(obj, "level_power", 0))) + "%"),
@@ -614,7 +573,7 @@ def draw_equipment_panels(focus=None, hovered=None):
             character_text(row, 86, f"{set_ink}◇ {bold}{name}{reset}  {x8}·  {count_ink}{count}/3 equipped", 38)
             for offset, pieces in enumerate((2, 3), start=1):
                 effects = FRAGMENT_SETS[name][pieces]
-                description = ", ".join(format_fragment_set_effect(key, scale_fragment_bonus(key, value))
+                description = ", ".join(format_fragment_set_effect(key, scale_fragment_bonus(key, value, player.level))
                                         for key, value in effects.items())
                 unlocked = count >= pieces
                 marker = "✓" if unlocked else "○"

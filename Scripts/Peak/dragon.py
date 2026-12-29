@@ -12,7 +12,10 @@ CALM, ANGRY = .85, 1.2  # its strength after a climb without a sound, and after 
 SLEEP = ((30, 3, 0), (70, 1, 2), (101, 0, 4))
 MOOD = .2  # some nights it dreams well, some nights badly
 # Health and attack by level, compared to ordinary foes. Found by playing thousands of fights.
-FORCE = {1: (1.7, 1.4), 10: (1.7, 1.1), 25: (1.7, 1.0), 51: (1.7, 1.3), 100: (1.7, 3.05)}
+FORCE = {
+    1: (1.7, .92), 10: (1.7, .98), 25: (1.7, 1.03), 51: (1.7, 1.39),
+    70: (1.7, 1.86), 80: (1.7, 2.18), 90: (1.7, 2.53), 99: (1.7, 2.94), 100: (1.7, 3.05),
+}
 
 
 def strength(noise):
@@ -54,7 +57,7 @@ class Body:
     def shelter(self, foe):
         """What share of a blow reaches a part."""
         if self.asleep:
-            return BLANKET
+            return .26 if self.head.level < 100 else BLANKET
         return SHELTER if foe is self.head and self.wings.hp > 0 and self.tail.hp > 0 else 1
 
     def begin(self, player):
@@ -113,6 +116,8 @@ def dragon(level, factory, difficulty=1, noise=0, pay=(0, 0), mood=0.0):
         foe.attack = round(foe.attack * attack * power * (1 + MOOD * mood), 2)
         foe.gold_reward, foe.xp_reward = (round(part / 3) for part in pay)
         foe.av, foe.walking = -20 * len(foes), foe.speed
+        if name == TAIL and level < 100:
+            foe.intent_cycle = ("heavy", "strike")
         foes.append(foe)
     fight = Fight(foes, "The dragon")
     fight.place = "Dragon"

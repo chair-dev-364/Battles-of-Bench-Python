@@ -12,7 +12,7 @@ import math
 import random
 from Scripts.encounters import (
     TRAIT_DESCRIPTIONS, Expedition, brew, bubble, enter_phase, equipped_traits, finish_action, gear_drop, guard_key, healing_factor,
-    interrupt, mend, mirror, next_phase, plan_of, scaled_enemy, scaled_gang, smoulder, store_gear, touch,
+    interrupt, mend, mirror, next_phase, plan_of, potion_rules, rest_percent, road_foe, smoulder, store_gear, touch,
 )
 from Scripts.Screens.canvas import Canvas, Stage, ease_out, play_frames, span
 import shutil
@@ -203,7 +203,7 @@ def _leave_fight():
 
 
 def drink_potion():
-    from Scripts.functions import player, enemy, game, HEALING_POTION_HEAL_PERCENT
+    from Scripts.functions import player, enemy, game
     journey = journey_of(getattr(game, "expedition", None))
     if not journey.potions_for(player) or player.hp >= player.total_hp:
         _cue("error2", channel="sound")
@@ -211,7 +211,7 @@ def drink_potion():
         return False
     boons = getattr(player, "boons", None)
     free = player.duel_turn >= player.next_free_drink or bool(boons and boons.best("snack"))
-    percent = HEALING_POTION_HEAL_PERCENT
+    percent, interval = potion_rules(player.level, getattr(game, "expedition", None))
     if "Second Wind" in player.combat_traits and player.hp * 2 < player.total_hp:
         percent += 8
     percent *= journey.potion_power
@@ -223,7 +223,7 @@ def drink_potion():
     _restore(player, whole)
     if boons:
         boons.drank(player)
-    player.next_free_drink = player.duel_turn + 2
+    player.next_free_drink = player.duel_turn + interval
     if not free and "Well Rested" not in player.combat_traits:
         player.potion_slow = 2
     player.save()
@@ -255,7 +255,8 @@ def settle_defeat():
 
     fight = fight_of(enemy)
     left, whole = fight.total("hp"), max(1, fight.total("max_hp"))
-    earned = round(fight.total("xp_reward") * .5 * (1 - left / whole))
+    base_xp = sum(getattr(foe, "loss_xp", foe.xp_reward) for foe in fight.foes)
+    earned = round(base_xp * .5 * (1 - left / whole))
     start, balance = _level_state(player), int(getattr(player, "money", 0))
     (player.level, player.xp, player.xpneeded), spare = advance(start, earned, CHARACTER_MAX_LEVEL)
     gold = xp_conversion_gold(spare)
@@ -628,7 +629,8 @@ def battle_preparation():
     api.refresh_player_core_stats()
     player.hp = player.total_hp
     game.expedition = None
-    alone, gangs = ([make(index, player.level, EnemyData, setting.battle_difficulty) for index in range(7)] for make in (scaled_enemy, scaled_gang))
+    alone, gangs = ([road_foe(index, player.level, EnemyData, setting.battle_difficulty, group=group)
+                     for index in range(7)] for group in (False, True))
     enemies, mode = alone, "single"
     selected, previous, hovered = 0, None, None
     animated = api.animations_enabled()
@@ -1332,13 +1334,14 @@ def battle_rewards():
             sound("loot_legendary", channel="sfx")
     if not getattr(game, "battle_reward_claimed", False):
         category, parts = offer
+        rest = rest_percent(player.level)
         choice = battle_decision("CHOOSE YOUR SPOILS", [
             f"XP is already secured  ·  Health {player.hp:,} / {player.total_hp:,}  ·  "
             + (f"Carrying {run.gold:,} gold" if in_run else "Battle gold is already secured"),
             "Gold upgrades equipment and magic dust upgrades fragments. Gear you don't need can be salvaged for both.",
         ], [
             ("Gold", f"Gain {round(spoils * .5)} extra gold."),
-            ("Rest and supplies", "Restore 30% HP and receive 1 Healing Potion."),
+            ("Rest and supplies", f"Restore {rest}% HP and receive 1 Healing Potion."),
             (parts[2], f"Level {parts[3]} · {'ATK' if category == 'Weapons' else 'DEF'} {parts[4]}. "
              + TRAIT_DESCRIPTIONS[parts[10] if category == "Weapons" else parts[6]]),
         ], category=category)
@@ -1356,7 +1359,7 @@ def battle_rewards():
                         player.money += bonus
                         record_lifetime(player, battle_gold_earned=bonus)
                 elif choice == 1:
-                    player.hp = min(player.total_hp, player.hp + round(player.total_hp * .30))
+                    player.hp = min(player.total_hp, player.hp + round(player.total_hp * rest / 100))
                     player.healing_potions += 1
                 elif in_run:
                     run.gear.append(offer)

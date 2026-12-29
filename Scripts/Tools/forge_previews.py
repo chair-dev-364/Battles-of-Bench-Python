@@ -30,7 +30,7 @@ def _batch(category, items, rolls):
     maximum = game.get_item_max_level(category)
     limit = maximum - min(item.level for item in items)
     levels = min(10, limit)
-    rows = batch.quote(((category, n, item, maximum - item.level) for n, item in enumerate(items, 1)), levels)
+    rows = batch.quote(((category, n, item, maximum - item.level) for n, item in enumerate(items, 1)), levels, hero_level=100)
     if category == 'Fragments':
         rows = [replace(row, rolled=rolls[:row.substats]) for row in rows]
     cost, added = batch.totals(rows)
@@ -103,11 +103,11 @@ def _upgrade(category, items, gained, rolls=()):
     item = items[0]
     maximum = game.get_item_max_level(category)
     room = maximum - item.level
-    stat, before = batch._stats(item, category, item.level)
-    after = batch._stats(item, category, min(maximum, item.level + 1))[1]
+    stat, before = batch._stats(item, category, item.level, hero_level=100)
+    after = batch._stats(item, category, min(maximum, item.level + 1), hero_level=100)[1]
     panel = _Panel(category, items, 'upgrade', maximum=maximum, levels=1, room=room, best=room, typed='',
                    stat=stat, before=before, after=after, owned_substats=rolls, substats=0,
-                   cost=game.item_upgrade_cost(item, category, 1), wallet=75000)
+                   cost=game.item_upgrade_cost(item, category, 1, hero_level=game.CHARACTER_MAX_LEVEL), wallet=75000)
     panel.gained, panel.new = gained, len(rolls)
     pitch = .88 + .3 * (item.level - 1) / (maximum - 1)
     cues = _notes(gear.strike_cues(gained, pitch))
@@ -129,7 +129,7 @@ def _refine(wand, others):
         atk, crit = preview['target_actual_atk'], preview['target_crit_damage']
         if stage == game.WEAPON_REFINEMENT_MAX:
             rarity, base, crit = awakening.after(wand)
-            atk = round(base * (1 + wand.level_power) ** wand.level)
+            atk = game.get_actual_atk(wand, base_atk=base)
             extra['awaken'] = dict(rarity=awakening.NAMES[rarity], waiting=False,
                                    price=((f'◆ {awakening.GEMS} gems', True), (f'◈ {awakening.GOLD:,} gold', True),
                                           (f'✦ {awakening.DUST:,} dust', True)))
@@ -190,7 +190,7 @@ def groups():
     helmets = (_item('helmet', 'Crown of a Minor King', '0d', 7), _item('helmet', 'Flower Pot', '08', 3))
     fragments = tuple(_item(slot, slot.title(), '03', 1) for slot in ('ring', 'bracelet', 'necklace'))
     rolls = tuple(game.fragment_substat_labels(SimpleNamespace(substat1='DEF', substat1_value=6, substat2='Speed',
-                                                             substat2_value=3, substat3='Crit Rate', substat3_value=4)))
+                                                             substat2_value=3, substat3='Crit Rate', substat3_value=4), hero_level=100))
     reveals = []
     for n, fragment in enumerate(fragments, 1):
         item = _item(fragment.type_raw, fragment.name, '03', n * 5)

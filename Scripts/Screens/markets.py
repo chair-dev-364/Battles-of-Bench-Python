@@ -70,7 +70,7 @@ def _compared(item, category, worn):
 
 
 def _critical(item, category):
-    return [("  ·  crit DMG ", MUTED), (f"{float(item.atkcrit):g}%", WHITE)] if category == "Weapons" else []
+    return [("  ·  crit DMG ", MUTED), (f"{api.weapon_crit_damage(item):g}%", WHITE)] if category == "Weapons" else []
 
 
 def _effect(item):

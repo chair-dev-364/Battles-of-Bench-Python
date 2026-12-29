@@ -54,8 +54,8 @@ def buy(kind, amount):
     return pieces
 
 
-def _shown(pieces):
-    from Scripts.functions import FRAGMENT_SETS, format_fragment_stat
+def _shown(pieces, hero_level):
+    from Scripts.functions import FRAGMENT_SETS, format_fragment_stat, item_stat_preview
 
     result = []
     for piece in pieces:
@@ -63,7 +63,8 @@ def _shown(pieces):
             result.append(None)
             continue
         tint = scene.TINTS[list(FRAGMENT_SETS).index(piece.set_name) % len(scene.TINTS)]
-        result.append(dict(set=piece.set_name, slot=piece.slot, tint=tint, stat=format_fragment_stat(piece.main_stat, piece.main_stat_value, signed=True).replace("Crit Damage", "Crit DMG")))
+        value = item_stat_preview(piece, "Fragments", piece.level, hero_level=hero_level)
+        result.append(dict(set=piece.set_name, slot=piece.slot, tint=tint, stat=format_fragment_stat(piece.main_stat, value, signed=True).replace("Crit Damage", "Crit DMG")))
     return result
 
 
@@ -132,7 +133,7 @@ def _shop(kind):
         refused = ""
         walk = last["walk"]
         walk.place, walk.left, walk.walking = next(spot.stand for spot in scene.SPOTS[kind] if spot.name == name), False, False
-        bought = dict(size=scene.AMOUNTS.index(amount), pieces=_shown(pieces))
+        bought = dict(size=scene.AMOUNTS.index(amount), pieces=_shown(pieces, player.level))
         dress(name, walk)
         look["story"] = f"{amount} new {shop['thing']}{'' if amount == 1 else 's'}!"
         look["detail"] = (("They are waiting in your storeroom." if amount > 1 else "It is waiting in your storeroom.", (174, 180, 196)),)

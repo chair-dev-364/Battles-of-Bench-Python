@@ -11,7 +11,7 @@ from Scripts.save_backups import backup_before_write
 from Scripts.save_backups import backup_transaction
 import os
 import tempfile
-from functools import wraps
+from functools import lru_cache, wraps
 import json
 from Scripts.Settings.schema import FIXED_SETTINGS
 from Scripts.Settings.schema import KEYBIND_DEFAULTS
@@ -22,6 +22,7 @@ from Scripts.save_backups import trim_backups
 from typing import Literal
 from Scripts.Settings.editor import format_setting_value
 from Scripts import achievements as awards
+from Scripts.Classes.companions import gift_of
 from Scripts import console_input
 from Scripts.console_input import key
 import shutil
@@ -44,7 +45,7 @@ RGB="[38;2;"
 
 version=1
 
-subversion=0
+subversion=1
 
 subberversion=0
 
@@ -2489,10 +2490,30 @@ def save_item(item_id, category="Weapons"):
     write_file(path, line)
 
 
-def get_scaled_equipment_stat(target, base_stat, level=None):
+def effective_weapon_base(target, level=None, *, base_atk=None):
+    """Catch up older weapons without changing their saved attack or growth."""
+    level = int(getattr(target, "level", 0) if level is None else level)
+    base = float(getattr(target, "atk", 0) if base_atk is None else base_atk)
+    floor = .8 * (8 + 12 * level)
+    if level < 2 or base >= floor or not math.isfinite(base):
+        return base
+
+    # Barrow saves the exchanged base, not how much was traded for critical
+    # damage. Its name and story identify it even after upgrades or refinement.
+    from Scripts.wares import BARROW_WEAPONS
+    story = BARROW_WEAPONS.get(getattr(target, "name", None))
+    if story and story == getattr(target, "description", None):
+        return base
+    return floor
+
+
+def get_scaled_equipment_stat(target, base_stat, level=None, *, base_atk=None):
     try:
-        base = float(getattr(target, base_stat, 0))
         level = int(getattr(target, "level", 0) if level is None else level)
+        if base_stat == "atk":
+            base = effective_weapon_base(target, level, base_atk=base_atk)
+        else:
+            base = float(getattr(target, base_stat, 0))
         growth = float(getattr(target, "level_power", 0))
         if not math.isfinite(base) or not math.isfinite(growth):
             raise ValueError("Equipment stats must be finite numbers.")
@@ -2516,26 +2537,32 @@ def get_base_equipment_stat(scaled_value, level, level_power):
     return round(float(scaled_value) / growth, 6)
 
 
-def get_actual_atk(item_obj=None, level=None):
+def get_actual_atk(item_obj=None, level=None, *, base_atk=None):
     target = item_obj if item_obj is not None else item
-    return get_scaled_equipment_stat(target, "atk", level)
+    return get_scaled_equipment_stat(target, "atk", level, base_atk=base_atk)
+
+
+def weapon_crit_damage(item_obj, *, stored=None):
+    """Effective weapon bonus; saved rolls and their upgrade increments stay reversible."""
+    bonus = float(getattr(item_obj, "atkcrit", 0) if stored is None else stored)
+    return round(bonus * .7, 6) if gift_of(item_obj) == "shark" else bonus
 
 
 def get_actual_defense(item_obj, level=None):
     return get_scaled_equipment_stat(item_obj, "defense", level)
 
 
-def scale_fragment_bonus(key, value):
-    # calculate the bonus from a fragment stat or set
-
-
+def scale_fragment_bonus(key, value, hero_level):
+    """Apply equipped bonuses without altering the fragment's stored rolls."""
     scaled = float(value) * FRAGMENT_BONUS_SCALES.get(key, 1.0)
+    if key == "hp_flat":
+        scaled *= 0.2 + 0.8 * min(19, max(0, int(hero_level) - 1)) / 19
     if key == "hp_percent":
         return round(scaled)
     return compact_number(scaled)
 
 
-def scale_fragment_stat(stat_name, value):
+def scale_fragment_stat(stat_name, value, hero_level):
     stat_keys = {
         "ATK": "atk_flat",
         "ATK %": "atk_percent",
@@ -2547,7 +2574,7 @@ def scale_fragment_stat(stat_name, value):
         "Crit Damage": "crit_damage",
     }
     normalized = normalize_fragment_stat(stat_name)
-    return scale_fragment_bonus(stat_keys.get(normalized, ""), value)
+    return scale_fragment_bonus(stat_keys.get(normalized, ""), value, hero_level)
 
 
 def fragment_stat_icon(stat_name):
@@ -2580,16 +2607,16 @@ def fragment_stat_color(stat_name):
     return FRAGMENT_STAT_COLORS.get(normalize_fragment_stat(stat_name), (226, 230, 238))
 
 
-def fragment_substat_labels(fragment_obj):
+def fragment_substat_labels(fragment_obj, hero_level):
     """Return (color, value, name) for every substat, as in (color, "+2%", "Crit Rate")."""
     labels = []
     for stat, value in get_fragment_substats(fragment_obj):
-        text = format_fragment_stat(stat, scale_fragment_stat(stat, value), signed=True)
+        text = format_fragment_stat(stat, scale_fragment_stat(stat, value, hero_level), signed=True)
         labels.append((fragment_stat_color(stat), *text.split(" ", 1)))
     return labels
 
 
-def get_fragment_bonuses(fragments=None, *, include_sets=True):
+def get_fragment_bonuses(fragments=None, *, hero_level, include_sets=True):
     bonuses = {
         "atk_flat": 0,
         "atk_percent": 0,
@@ -2622,11 +2649,12 @@ def get_fragment_bonuses(fragments=None, *, include_sets=True):
             bonuses[main_key] += scale_fragment_bonus(
                 main_key,
                 get_fragment_main_stat_value(equipped_fragment),
+                hero_level,
             )
         for stat_name, value in get_fragment_substats(equipped_fragment):
             key = stat_keys.get(stat_name)
             if key:
-                bonuses[key] += scale_fragment_bonus(key, value)
+                bonuses[key] += scale_fragment_bonus(key, value, hero_level)
 
     set_counts = {}
     for equipped_fragment in equipped:
@@ -2645,18 +2673,12 @@ def get_fragment_bonuses(fragments=None, *, include_sets=True):
                 label = f"{set_name} {pieces}pc"
                 effects = FRAGMENT_SETS[set_name][pieces]
                 active_sets.append(label)
-                active_set_details.append((
-                    label,
-                    ", ".join(
-                        format_fragment_set_effect(
-                            key,
-                            scale_fragment_bonus(key, value),
-                        )
-                        for key, value in effects.items()
-                    ),
-                ))
+                descriptions = []
                 for key, value in effects.items():
-                    bonuses[key] += scale_fragment_bonus(key, value)
+                    bonus = scale_fragment_bonus(key, value, hero_level)
+                    bonuses[key] += bonus
+                    descriptions.append(format_fragment_set_effect(key, bonus))
+                active_set_details.append((label, ", ".join(descriptions)))
     bonuses["active_sets"] = active_sets
     bonuses["active_set_details"] = active_set_details
     return bonuses
@@ -2726,8 +2748,8 @@ def inv_compare_value(item_obj, category):
         raise ValueError(f"{category} items do not support comparison.")
     if category == "Weapons":
         final_atk = get_actual_atk(item_obj)
-        fragment_bonuses = get_fragment_bonuses()
-        crit_bonus = (float(getattr(item_obj, "atkcrit", 0)) + fragment_bonuses["crit_damage"]) / 100
+        fragment_bonuses = get_fragment_bonuses(hero_level=player.level)
+        crit_bonus = (weapon_crit_damage(item_obj) + fragment_bonuses["crit_damage"]) / 100
         crit_rate = 15 + (int(player.level) // 10)
         if getattr(item_obj, "substat", None) == "Crit Rate":
             crit_rate += item_obj.substat_value
@@ -2759,30 +2781,36 @@ def round_upgrade_price(price):
     return price
 
 
-def item_upgrade_cost_for_level(item_obj, target_level, category=None):
-    # price for upgrading to this level
-    if category == "Fragments" or hasattr(item_obj, "slot"):
-        level = max(1, int(target_level))
-        return max(1, round(8 * (1.22 ** (level - 1))))
-    base_cost = ITEM_UPGRADE_BASE_COSTS.get(
-        getattr(item_obj, "rarity", None), 25
-    )
-    level = max(1, int(target_level))
+def _equipment_price(rarity, level):
+    base_cost = ITEM_UPGRADE_BASE_COSTS.get(rarity, 25)
     return max(1, round_upgrade_price(base_cost * (1.14 ** (level - 1))))
 
 
-def item_upgrade_cost(item_obj, category, levels):
-    current_level = clamp_item_level(getattr(item_obj, "level", 0), category)
-    max_level = get_item_max_level(category)
-    if max_level is None:
-        return 0
+def item_upgrade_cost_for_level(item_obj, target_level, category=None):
+    """Undiscounted price, also used to price refinement."""
+    level = max(1, int(target_level))
+    if category == "Fragments" or hasattr(item_obj, "slot"):
+        return max(1, round(8 * (1.22 ** (level - 1))))
+    return _equipment_price(getattr(item_obj, "rarity", None), level)
 
-    target_level = min(max_level, current_level + max(0, int(levels)))
-    # add the price for each level
-    total_cost = 0
-    for level in range(current_level + 1, target_level + 1):
-        total_cost += item_upgrade_cost_for_level(item_obj, level, category)
-    return round_upgrade_price(total_cost)
+
+def _upgrade_prices(item_obj, category, levels, hero_level=None):
+    maximum = get_item_max_level(category)
+    if maximum is None:
+        return
+    current = clamp_item_level(getattr(item_obj, "level", 0), category)
+    target = min(maximum, current + max(0, int(levels)))
+    discount_until = 0
+    if category != "Fragments":
+        cap = max_item_level_for_player(category, player.level if hero_level is None else hero_level)
+        discount_until = cap - 3
+    for level in range(current + 1, target + 1):
+        price = item_upgrade_cost_for_level(item_obj, level, category)
+        yield price // 2 if level <= discount_until else price
+
+
+def item_upgrade_cost(item_obj, category, levels, *, hero_level=None):
+    return sum(_upgrade_prices(item_obj, category, levels, hero_level))
 
 
 def max_item_level_for_player(category, player_level):
@@ -2800,10 +2828,11 @@ def max_item_level_for_player(category, player_level):
 
 def max_affordable_upgrade_levels(item_obj, category, max_levels, gold):
     affordable_levels = 0
-    for levels in range(1, max(0, int(max_levels)) + 1):
-        if item_upgrade_cost(item_obj, category, levels) > gold:
+    for price in _upgrade_prices(item_obj, category, max_levels):
+        if price > gold:
             break
-        affordable_levels = levels
+        gold -= price
+        affordable_levels += 1
     return affordable_levels
 
 
@@ -2865,10 +2894,8 @@ def weapon_refinement_preview(item_obj):
             target_base_atk + 1,
             round(target_base_atk * (1 + WEAPON_REFINEMENT_ATK_RATE)),
         )
-    # apply the weapon's level scaling to the new base atk
-    level_power = float(getattr(item_obj, "level_power", 0))
-    weapon_level = int(getattr(item_obj, "level", WEAPON_MAX_LEVEL))
-    target_actual_atk = round(target_base_atk * ((1 + level_power) ** weapon_level))
+    # Keep the saved refinement reversible, but show the same ATK as equipping it.
+    target_actual_atk = get_actual_atk(item_obj, base_atk=target_base_atk)
 
     target_crit_damage = float(getattr(item_obj, "atkcrit", 0))
     if not at_max:
@@ -2921,15 +2948,30 @@ def apply_weapon_refinement(item_obj):
     return True, costs
 
 
-def item_stat_preview(item_obj, category, level):
+def item_stat_preview(item_obj, category, level, *, hero_level=None):
     if category == "Weapons":
         return get_actual_atk(item_obj, level=level)
     if category == "Fragments":
         return scale_fragment_stat(
             item_obj.main_stat,
             get_fragment_main_stat_value(item_obj, level=level),
+            player.level if hero_level is None else hero_level,
         )
     return get_actual_defense(item_obj, level=level)
+
+
+@lru_cache(maxsize=512)
+def _salvage_gold(category, rarity, level):
+    multiplier, bonus, _ = ITEM_RARITY_VALUES.get(rarity, (1, 100, 10))
+    # Level 1 has no gate. The large jump to the next gate can otherwise
+    # make upgrading just to salvage profitable, especially on cheap armour.
+    gold = 0
+    for target in range(level + 1):
+        first = max(1, required_player_level_for_item(target, category))
+        gold_card = round((35 + 12 * first) * .5)
+        value = min(round(multiplier * target ** 2 / 98 + bonus), gold_card * 3 // 4)
+        gold = min(value, gold + _equipment_price(rarity, target) // 2 - 1) if target else value
+    return gold
 
 
 def item_salvage_rewards(item_obj, category):
@@ -2937,13 +2979,10 @@ def item_salvage_rewards(item_obj, category):
         level = clamp_item_level(getattr(item_obj, "level", 1), category)
         return 0, max(2, round(level * 1.5))
 
-    gold_multiplier, gold_bonus, dust_bonus = ITEM_RARITY_VALUES.get(
-        getattr(item_obj, "rarity", None), (1, 100, 10)
-    )
+    rarity = getattr(item_obj, "rarity", None)
+    dust_multiplier, _, dust_bonus = ITEM_RARITY_VALUES.get(rarity, (1, 100, 10))
     level = clamp_item_level(getattr(item_obj, "level", 0), category)
-    gold = round((gold_multiplier * level ** 2) / 98 + gold_bonus)
-
-    dust_multiplier = gold_multiplier
+    gold = _salvage_gold(category, rarity, level)
     if category == "Weapons":
         level_power = max(0.0, float(getattr(item_obj, "level_power", 0)))
         dust = round((dust_multiplier * level * level_power) / 150 + dust_bonus)
@@ -3099,7 +3138,7 @@ def calculate_character_stats(level, weapon, body, helmet, fragment_bonuses):
         "fragment_atk_bonus": damage - base_atk - weapon_atk,
         "fragment_def_bonus": round(effective_def(raw_def) - effective_def(raw_def_before_fragments), 1),
         "fragment_hp_bonus": health - hp_before_fragments,
-        "crit_damage": float(getattr(weapon, "atkcrit", 0)) + bonuses["crit_damage"],
+        "crit_damage": weapon_crit_damage(weapon) + bonuses["crit_damage"],
         **character_secondary_stats(level, weapon, bonuses),
     }
 
@@ -3123,7 +3162,7 @@ def refresh_player_core_stats(reload_equipment=True):
     if reload_equipment:
         load_item(0)
 
-    bonuses = get_fragment_bonuses()
+    bonuses = get_fragment_bonuses(hero_level=player.level)
     stats = calculate_character_stats(player.level, item, armor, head, bonuses)
     item.actual_atk = stats["weapon_atk"]
     if getattr(armor, "name", None):
@@ -3149,7 +3188,7 @@ def refresh_player_core_stats(reload_equipment=True):
 def refresh_player_secondary_stats():
     bonuses = getattr(player, "fragment_bonuses", None)
     if bonuses is None:
-        bonuses = get_fragment_bonuses()
+        bonuses = get_fragment_bonuses(hero_level=player.level)
     for key, value in character_secondary_stats(int(player.level), item, bonuses).items():
         setattr(player, key, value)
 

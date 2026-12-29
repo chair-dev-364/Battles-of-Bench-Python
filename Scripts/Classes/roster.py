@@ -4,7 +4,8 @@ A save keeps the chosen class in ``player_class`` and the learned stars of every
 class in ``class_talents``. Each class has the full number of skill points, so
 switching is always free.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from types import MappingProxyType
 
 MOVES = ("attack", "skill", "ult")
 FIELDS = dict(zip(MOVES, ("skill_main", "skill_skill", "skill_ult")))
@@ -172,8 +173,25 @@ CLASSES = {hero.key: hero for hero in (WARRIOR, RANGER, MAGE, PALADIN)}
 OPENING = 3
 
 
+TRAINING = {
+    "mage": replace(MAGE, stars=tuple(replace(star, amount=1) if star.key == "power_left" else star
+                                      for star in MAGE.stars)),
+    "paladin": replace(PALADIN, moves=MappingProxyType({
+        **PALADIN.moves,
+        "attack": replace(PALADIN.moves["attack"], story="A warm blow that restores 0.7% of your health."),
+        "ult": replace(PALADIN.moves["ult"], story="The sun rises over the arena and heals 4% of your health."),
+    })),
+}
+
+
+def hero_at(kind, level):
+    if level < 100 and kind in TRAINING:
+        return TRAINING[kind]
+    return CLASSES.get(kind, WARRIOR)
+
+
 def class_of(player):
-    return CLASSES.get(getattr(player, "player_class", None), WARRIOR)
+    return hero_at(getattr(player, "player_class", None), getattr(player, "level", 1))
 
 
 def points_earned(level):

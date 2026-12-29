@@ -1,6 +1,6 @@
 from Scripts.functions import (
     PROJECT_ROOT, RGB, WEAPON_MAX_LEVEL, WEAPON_REFINEMENT_MAX,
-    HEALING_POTION_HEAL_PERCENT, record_lifetime, save_operation, xa, xb, xd, xe, xf,
+    compact_number, record_lifetime, save_operation, weapon_crit_damage, xa, xb, xd, xe, xf,
 )
 from pathlib import Path
 from types import SimpleNamespace
@@ -591,7 +591,7 @@ def draw_refinement_menu(item_obj, message="", draw_title=False):
 
     from Scripts.Settings.screen import simple_text
     from Scripts.functions import (
-        bind, blank, bold, compact_number, format_number, game, get_actual_atk, player, reset,
+        bind, blank, bold, format_number, game, get_actual_atk, player, reset,
         rgback, weapon_refinement_preview, x7, xb0, xbd, xd, xf, xlorange, xlred, xlyellow,
     )
 
@@ -600,8 +600,8 @@ def draw_refinement_menu(item_obj, message="", draw_title=False):
     current_stage = preview["current_stage"]
     target_stage = preview["target_stage"]
     current_atk = get_actual_atk(item_obj)
-    current_crit = compact_number(getattr(item_obj, "atkcrit", 0))
-    target_crit = compact_number(preview["target_crit_damage"])
+    current_crit = compact_number(weapon_crit_damage(item_obj))
+    target_crit = compact_number(weapon_crit_damage(item_obj, stored=preview["target_crit_damage"]))
 
 
     blank(18, 63, 29, 110)
@@ -999,7 +999,7 @@ def upgrade_selected_item():
                     continue
 
                 fragment = game.sel == "Fragments"
-                known = len(fragment_substat_labels(item_obj)) if fragment else 0
+                known = len(fragment_substat_labels(item_obj, player.level)) if fragment else 0
                 upgraded, _ = apply_item_upgrade(
                     item_obj,
                     game.sel,
@@ -1016,7 +1016,7 @@ def upgrade_selected_item():
                 item_obj = copy(item_obj)
                 refresh_player_core_stats()
                 new_level = current_level + levels
-                new = fragment_substat_labels(item_obj)[known:] if fragment else []
+                new = fragment_substat_labels(item_obj, player.level)[known:] if fragment else []
                 # Without animations, words announce what the crystals would show.
                 message = ""
                 if new and (dialog is None or not dialog.animated):
@@ -1252,19 +1252,19 @@ def draw_weapon_action_menu(item_obj, action, levels=1, message=""):
 def fragment_browser_details(item_obj):
     from Scripts.functions import (
         FRAGMENT_SETS, bold, format_fragment_set_effect, fragment_substat_labels,
-        reset, rgb, scale_fragment_bonus, unbold, x7, xf,
+        player, reset, rgb, scale_fragment_bonus, unbold, x7, xf,
     )
 
     details = []
     for row, (pieces, effects) in enumerate(FRAGMENT_SETS.get(item_obj.set_name, {}).items(), start=26):
-        bonus = ", ".join(format_fragment_set_effect(effect, scale_fragment_bonus(effect, value))
+        bonus = ", ".join(format_fragment_set_effect(effect, scale_fragment_bonus(effect, value, player.level))
                           for effect, value in effects.items())
         label = f"{item_obj.set_name} set · {pieces} pieces"
         details.append((row, f"{xf}✦ {bold}{label}{unbold}{x7} · {xf}{bonus}{reset}"))
 
     fields = [
         (f"{rgb(*color)}{bold}◆ {name}{unbold}", f"{rgb(*color)}{value}")
-        for color, value, name in fragment_substat_labels(item_obj)
+        for color, value, name in fragment_substat_labels(item_obj, player.level)
     ]
     if len(fields) < 3:
         fields.append(("◇ Next substat", f"Lv {(len(fields) + 1) * 5}"))
@@ -1275,12 +1275,12 @@ def fragment_browser_details(item_obj):
 def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, shine_offset=0,
                       *, equipped_ids=None, control_entries=None):
     from Scripts.functions import (
-        bind, bold, format_fragment_stat, format_number, fragment_stat_icon, game, inv_compare_value,
+        bind, bold, effective_weapon_base, format_fragment_stat, format_number, fragment_stat_icon, game, inv_compare_value,
         item_level_display, item_stat_preview, player, required_player_level_for_item, reset, rgb,
         setting, unbold, italic, visible_len, x7, x8, xa, xc, xf, xlorange, xlred, xlyellow,
     )
     from Scripts.Screens.terminal_frame import fit_text
-    from Scripts.encounters import TRAIT_DESCRIPTIONS
+    from Scripts.encounters import TRAIT_DESCRIPTIONS, potion_rules
     import textwrap
 
     category = game.sel
@@ -1388,8 +1388,9 @@ def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, sh
                          (19, "⌬", "Requires", f"Lv {required}")]
             elif consumable:
                 subtitle = "(single-use potion)"
+                percent, interval = potion_rules(player.level, None)
                 stats = [(17, "▣", "Owned", format_number(item_obj.quantity)),
-                         (18, "✚", "HP restored", f"{HEALING_POTION_HEAL_PERCENT}%")]
+                         (18, "✚", "HP restored", f"{percent}%")]
             else:
                 rarity = {"08": "common", "02": "rare", "03": "special", "0d": "legendary", "0e": "divine", "0f": "ultra-divine"}.get(item_obj.rarity, "common")
                 type_name = str(getattr(item_obj, "type_raw", "weapon")).lower()
@@ -1397,7 +1398,7 @@ def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, sh
                 value = item_stat_preview(item_obj, category, item_obj.level)
                 stats = [(17, "⇲", stat_name, format_number(value))]
                 if category == "Weapons":
-                    crit = format_number(float(getattr(item_obj, "atkcrit", 0)))
+                    crit = format_number(weapon_crit_damage(item_obj))
                     stats.append((18, "𐫰", "Crit damage", crit + "%"))
                 stats.append((17 + len(stats), "⌬", "Level", str(item_obj.level)))
         summary = [(15, f"{rgb(193, 195, 201)}{subtitle}{reset}")]
@@ -1431,8 +1432,8 @@ def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, sh
             details = [(26, f"{xf}Equip fragments in Bracelet, Necklace and Ring slots.{reset}")]
         elif consumable:
             details = [
-                (26, f"{xf}✦ {bold}Effect:{unbold} Restores {HEALING_POTION_HEAL_PERCENT}% of your maximum HP.{reset}"),
-                (27, f"{x7}Potion use is currently unavailable in battle.{reset}"),
+                (26, f"{xf}✦ {bold}Effect:{unbold} Restores {percent}% of your maximum HP on the road.{reset}"),
+                (27, f"{x7}Drink free every {interval} turns. Drinking sooner costs a turn.{reset}"),
             ]
         elif fragment:
             details, advanced = fragment_browser_details(item_obj)
@@ -1443,7 +1444,7 @@ def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, sh
             special_descriptions = {
                 "Befriend a Shark in 30 Days": "A phantom shark attacks after you. Phantom beings cannot be killed.",
                 "Krita User Manual": "Hits make the enemy dizzy permanently. Each stack slows it by 1% and increases damage taken by 1%.",
-                "Wand of Galanb III.": "Three phantom pigeons aid you. Each inflicts two turns of bleeding every turn.",
+                "Wand of Galanb III.": "Three pigeons inflict two turns of bleeding based on the enemy's max HP.",
             }
             ability_text = special_descriptions.get(item_obj.name, ability_text)
             awake = awakening.effect_of(item_obj) if category == "Weapons" else None
@@ -1462,8 +1463,9 @@ def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, sh
             details = new_details
 
             growth = format_number(float(getattr(item_obj, "level_power", 0)) * 100) + "%/level"
+            base = effective_weapon_base(item_obj) if category == "Weapons" else getattr(item_obj, "defense", 0)
             advanced = [
-                (("⇲ Base " + stat_name, format_number(getattr(item_obj, "atk" if category == "Weapons" else "defense", 0))), ("↗ Growth", growth)),
+                (("⇲ Base " + stat_name, format_number(base)), ("↗ Growth", growth)),
                 (("⌬ Required Lv", str(required_level)), ("✦ Refinement", f"{getattr(item_obj, 'refine', 0)}/{WEAPON_REFINEMENT_MAX}")),
             ]
             if category != "Weapons":
@@ -1999,7 +2001,8 @@ def get_specials(name):
         d.ability_line1 = f"3 pigeons will aid you in battle! Each one"
         d.ability_line2 = f"inflicts 2 turns of {xc}{bold}bleeding{reset} every turn."
         d.notice = "Bleeding"
-        d.notice_text = f"Every stack chops away {xlred}{bold}0-1% {x7}(randomized) {reset}of the enemy's remaining HP every turn."
+        from Scripts.Classes.companions import BLEED_PERCENT
+        d.notice_text = f"Each stack deals up to {xlred}{bold}{BLEED_PERCENT}%{reset} of the enemy's max HP per turn."
 
 
     if d.ability_line1:
@@ -2548,10 +2551,7 @@ def draw_selected_item():
         item.actual_atk = get_actual_atk()
         print(f"\033[24;66H❇️ {xa}{bold}{format_number(item.actual_atk)}{unbold} ATK")
 
-        try:
-            atkcrit = int(float(item.atkcrit))
-        except ValueError:
-            atkcrit = item.atkcrit
+        atkcrit = compact_number(weapon_crit_damage(item))
         print(f"\033[24;80H✴️ {xlyellow}{bold}{atkcrit}{unbold}% Crit")
 
         if item.level >= WEAPON_MAX_LEVEL:
@@ -2582,6 +2582,7 @@ def draw_selected_item():
         main_value = scale_fragment_stat(
             item.main_stat,
             get_fragment_main_stat_value(item),
+            player.level,
         )
         main_display = format_fragment_stat(item.main_stat, main_value, signed=True)
         main_icon = fragment_stat_icon(item.main_stat)
@@ -2596,7 +2597,7 @@ def draw_selected_item():
             row = 27 + index
             if index < len(substats):
                 stat_name, value = substats[index]
-                effective_value = scale_fragment_stat(stat_name, value)
+                effective_value = scale_fragment_stat(stat_name, value, player.level)
                 stat_display = format_fragment_stat(
                     stat_name,
                     effective_value,

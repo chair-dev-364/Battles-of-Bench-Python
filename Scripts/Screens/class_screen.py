@@ -2,7 +2,7 @@
 import time
 
 from Scripts.Classes.roster import (
-    CLASSES, MOVES, class_of, holds_others, learn, learned, obstacle, points_left, rank, reset_talents, unlearn,
+    CLASSES, MOVES, class_of, hero_at, holds_others, learn, learned, obstacle, points_left, rank, reset_talents, unlearn,
 )
 from Scripts.Screens import class_scene as scene
 from Scripts.Screens.canvas import Stage, clamp, play_frames
@@ -30,7 +30,7 @@ def class_page():
     button = (33, 64, 40)
 
     def draw():
-        hero, current = CLASSES[kinds[focus]], class_of(player).key
+        hero, current = hero_at(kinds[focus], player.level), class_of(player).key
         told = notes()
         if told is not None:
             told.update(focus=focus, kind=current)

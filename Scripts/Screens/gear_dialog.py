@@ -119,7 +119,7 @@ class GearDialog:
         wallet = game.player.dust if fragments else game.player.money
         return {
             "levels": levels, "room": room, "typed": self.typed, "best": game.max_affordable_upgrade_levels(item, category, room, wallet),
-            "owned_substats": game.fragment_substat_labels(item) if fragments else (), "maximum": maximum, "before": values[0], "after": values[1],
+            "owned_substats": game.fragment_substat_labels(item, game.player.level) if fragments else (), "maximum": maximum, "before": values[0], "after": values[1],
             "stat": {"Weapons": "ATK", "Fragments": "Main stat"}.get(category, "DEF"),
             "substats": max(0, min(3, after // 5) - len(game.get_fragment_substats(item))) if fragments and levels else 0,
             "cost": game.item_upgrade_cost(item, category, levels) if levels else 0,
@@ -131,9 +131,15 @@ class GearDialog:
         return {
             "stage": preview["current_stage"], "maximum": game.WEAPON_REFINEMENT_MAX, "cost": preview["dust_cost"], "wallet": game.player.dust,
             "gains": (("ATK", game.format_number(game.get_actual_atk(item)), game.format_number(preview["target_actual_atk"])),
-                      ("Crit DMG", f"{game.compact_number(getattr(item, 'atkcrit', 0))}%", f"{game.compact_number(preview['target_crit_damage'])}%")),
+                      self._crit_gain(item, preview["target_crit_damage"])),
             **self._awaken(item),
         }
+
+    @staticmethod
+    def _crit_gain(item, stored):
+        before = game.weapon_crit_damage(item)
+        after = game.weapon_crit_damage(item, stored=stored)
+        return "Crit DMG", f"{game.compact_number(before)}%", f"{game.compact_number(after)}%"
 
     def _awaken(self, item):
         """What a finished weapon can still become."""
@@ -150,8 +156,8 @@ class GearDialog:
                 "price": ((f"◆ {awakening.GEMS} gems", player.gems >= awakening.GEMS), (f"◈ {number(awakening.GOLD)} gold", player.money >= awakening.GOLD),
                           (f"✦ {number(awakening.DUST)} dust", player.dust >= awakening.DUST)),
             },
-            "gains": (("ATK", number(game.get_actual_atk(item)), number(round(atk * (1 + float(item.level_power)) ** item.level))),
-                      ("Crit DMG", f"{game.compact_number(item.atkcrit)}%", f"{game.compact_number(critical)}%")),
+            "gains": (("ATK", number(game.get_actual_atk(item)), number(game.get_actual_atk(item, base_atk=atk))),
+                      self._crit_gain(item, critical)),
         }
 
     def _delete(self, item, _levels):

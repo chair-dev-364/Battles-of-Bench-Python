@@ -134,7 +134,7 @@ PERSONALITIES = {
     "Stubborn": "Its counter punishes repeated moves. It also shouts.",
     "Bad breath": "Bites, and breathes fire. Safe behind wings and tail.",
     "Draughty": "Every gust pushes you back in the turn order.",
-    "Clumsy": "Slow, but every sweep is a heavy hit.",
+    "Clumsy": "Slow, with a heavy opening sweep.",
     "Doorstop": "Guards, then hits heavily. It has been a door for a while.",
     "Bursting": "It bursts into poison when it falls. Hold your breath.",
     "Growing": "Every turn, it grows and hits a little harder.",
@@ -275,6 +275,61 @@ def scaled_gang(index, level, factory, difficulty=1, stage=0, condition="Clear s
     return fight.foes[0]
 
 
+ROAD_FORCE = (.62, 1, 1.35, 1.13, 1.30, .98, 1.28)
+GANG_FORCE = (.42, .28, 1.95, 1.85, 1.50, 1.95, 1.80)
+# Leave room for health stars without softening the dragon and knight fights.
+LIGHTER_HITS = {"Goblin", "Orc", "Troll", "Necromancer"}
+ROAD_PAY = {row[0]: factor for row, factor in zip(ROSTER, (1, 1.2, 1.4, 1.75, 1.6, 1.65, 2.1))}
+DIFFICULTY_PAY = (.85, 1, 1.25, 1.6)
+
+
+def road_foe(index, level, factory, difficulty=1, stage=0, condition="Clear skies", *, group=False):
+    """Road pressure belongs to the whole encounter, never to regional foes or summons."""
+    from math import floor
+    from Scripts.Classes.fight import fight_of
+
+    make = scaled_gang if group else scaled_enemy
+    index %= len(ROSTER)
+    leader = make(index, level, factory, difficulty, stage, condition)
+    if level >= 100:
+        return leader
+    opening = min(1, (level - 1) / 8)
+    progress = (level - 1) / 98
+    force = (GANG_FORCE if group else ROAD_FORCE)[index]
+    # On Hard the extra health and speed already extend these shorter fights.
+    if not group and difficulty == 2 and index in (0, 5):
+        force *= .67
+    pressure = (.35 * opening + 1.15 * progress) * force
+    if stage:
+        pressure *= .10 + .74 * progress
+    elif difficulty == 3:
+        pressure *= .66 + .24 * progress
+    speed = (1 + .39 * progress) * (1 + .12 * opening if index == 2 else 1)
+    if group and index >= 2:
+        pressure *= 1 + .25 * progress
+    if not group and not stage and difficulty in (1, 2) and index in (3, 4):
+        speed *= 1 + (.12 if difficulty == 1 else .02) * opening
+    attack = 1 + pressure
+    if not group and not stage and difficulty in (1, 2) and leader.name in LIGHTER_HITS:
+        attack *= .75
+    for foe in fight_of(leader).foes:
+        foe.speed = round(foe.speed * speed, 1)
+        foe.attack = round(foe.attack * attack, 2)
+        premium = ROAD_PAY.get(foe.name, 1) * DIFFICULTY_PAY[difficulty]
+        foe.loss_xp = foe.xp_reward
+        foe.xp_reward = round(foe.xp_reward * premium)
+        foe.gold_reward = round(foe.gold_reward * premium)
+        if not group and not stage and difficulty == 1:
+            power = PLANS["heavy"].power
+            if foe.personality == "Berserker":
+                power *= 1.25
+            phase = PHASES.get(foe.name)
+            if condition == "Rising heat" or phase and phase.condition == "Rising heat":
+                power *= 1.24
+            foe.attack = min(foe.attack, floor(90 * base_health(level) / power) / 100)
+    return leader
+
+
 def scaled_locals(names, level, factory, difficulty=1, condition="Clear skies", name=""):
     """One foe of a cave region, or two of them together. Returns the leader."""
     from Scripts.Classes.fight import Fight
@@ -403,7 +458,11 @@ def enter_phase(enemy):
     phase = PHASES[enemy.name]
     enemy.phase, enemy.guarding = 1, False
     cycle = harden(phase.cycle) if getattr(enemy, "stubborn", False) else phase.cycle
-    enemy.intent_cycle, enemy.intent_index, enemy.intent = cycle, 0, cycle[0]
+    enemy.intent_cycle = cycle
+    if enemy.intent == "staggered" and getattr(enemy, "level", 1) < 100:
+        enemy.intent_index = -1
+    else:
+        enemy.intent_index, enemy.intent = 0, cycle[0]
     enemy.speed = round(enemy.speed * phase.speed, 1)
     enemy.defense = max(0, enemy.defense + phase.defense)
     if phase.condition:
@@ -461,8 +520,8 @@ class Expedition(Journey):
 
     def foe(self, stage, level, factory, difficulty=1):
         """The opponent of a stage, or the leader of its group."""
-        make = scaled_gang if stage in self.gangs else scaled_enemy
-        return make(self.route[stage], level, factory, difficulty, stage, self.conditions[stage])
+        return road_foe(self.route[stage], level, factory, difficulty, stage, self.conditions[stage],
+                        group=stage in self.gangs)
 
     @property
     def complete(self):
@@ -491,6 +550,16 @@ class Expedition(Journey):
         self.gold = 0
         self.gear.clear()
         self.active = False
+
+
+def potion_rules(level, run):
+    if level < 100 and (run is None or isinstance(run, Expedition)):
+        return 20, 3
+    return 24, 2
+
+
+def rest_percent(level):
+    return 25 if level < 100 else 30
 
 
 def gear_drop(level, rng=random):
