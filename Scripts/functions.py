@@ -281,10 +281,10 @@ def write_file(path, value):
     backup_before_write(PROJECT_ROOT, path, value, getattr(owner, "backup_count", 3), check_unchanged=False)
     temp_path = None
     try:
-        # finish writing before replacing the old file
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as f:
+        # Write the bytes compared above without platform newline translation.
+        with tempfile.NamedTemporaryFile(mode="wb", dir=path.parent, delete=False) as f:
             temp_path = Path(f.name)
-            f.write(str(value))
+            f.write(content)
         os.replace(temp_path, path)
         return True
     finally:
