@@ -9,6 +9,7 @@ from functools import lru_cache
 import math
 import random
 
+from Scripts.potions import HEAL, POTIONS
 from Scripts.Screens import duel_art as art
 from Scripts.Screens.canvas import (
     BLUE, GOLD, GREEN, HEIGHT, MINT, WIDTH, Pixels, clamp, dim, draw_letters, ease_both, ease_in, ease_out, lettering, mix, overshoot, span,
@@ -312,26 +313,28 @@ def _hammerfall(shot, beat, t, name, amount):
                                                   speed=44, gravity=44, seed=round(amount) + 9, spread=2.6, aim=math.pi / 2)))
 
 
-def _drink(shot, beat, t):
-    hero = shot.hero
+def _drink(shot, beat, t, kind="heal"):
+    hero, tint = shot.hero, POTIONS.get(kind, HEAL).tint
+    # Healing glows green, whatever the bottle looked like.
+    glow = GREEN if kind not in POTIONS or kind == "heal" else tint
     hero.weapon = ""
     x, y = HERO_X + 5, FEET - 12
     if beat == "windup":
         lift = ease_both(span(t, 0, .45))
         hero.hand = (12, 13 - round(8 * lift))
-        shot.over.append(lambda pixels: pixels.sprite(art.FLASK, HERO_X + 10, FEET - 20 + 11 - 8 * lift))
+        shot.over.append(lambda pixels: pixels.sprite(art.flask(tint), HERO_X + 10, FEET - 20 + 11 - 8 * lift))
         return
     hero.hand = (12, 5 + round(8 * ease_both(span(t, 0, .3))))
-    hero.flash, hero.flash_color = .5 * (1 - span(t, .1, .6)), GREEN
+    hero.flash, hero.flash_color = .5 * (1 - span(t, .1, .6)), glow
 
     def bloom(pixels):
-        pixels.disc(x, y, 6 + 14 * ease_out(span(t, 0, .4)), (120, 240, 160), .5 * (1 - span(t, .1, .8)), soft=True)
+        pixels.disc(x, y, 6 + 14 * ease_out(span(t, 0, .4)), glow, .5 * (1 - span(t, .1, .8)), soft=True)
         for index in range(14):
             life = span(t, index * .035, .5 + index * .035)
             if 0 < life < 1:
                 px = x + math.sin(index * 2.4) * 11 + math.sin(life * 6 + index) * 1.5
                 py = FEET - 2 - 23 * ease_out(life)
-                color, alpha = mix((226, 255, 224), (98, 222, 136), life), 1 - life ** 2
+                color, alpha = mix(mix(glow, WHITE, .75), dim(glow, .85), life), 1 - life ** 2
                 pixels.dot(px, py, color, alpha)
                 if index % 3 == 0:
                     for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
@@ -469,7 +472,7 @@ def direct(move, beat, t, name, *, amount=0, critical=False, prevented=0, kind="
     elif move == "ult":
         _hammerfall(shot, beat, t, name, amount)
     elif move == "heal":
-        _drink(shot, beat, t)
+        _drink(shot, beat, t, plan)
     elif move == "enemy":
         _foe_strike(shot, beat, t, name, amount, prevented, guard)
         foe_moves.dress(shot, plan, beat, t, name, amount)

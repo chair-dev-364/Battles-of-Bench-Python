@@ -530,10 +530,12 @@ class Trip(Journey):
         return f"You lose half of your {self.gold:,} gold and one random find.", super().warning()[1]
 
     # The caves have their own potions. The ones from home stay at home.
-    def potions_for(self, player):
-        return self.usable_potions
+    potion_kinds = ("heal",)
 
-    def use_potion(self, player):
+    def potions_for(self, player, kind="heal"):
+        return self.usable_potions if kind == "heal" else 0
+
+    def use_potion(self, player, kind="heal"):
         self.potions -= 1
 
     def begin(self, player, fight):

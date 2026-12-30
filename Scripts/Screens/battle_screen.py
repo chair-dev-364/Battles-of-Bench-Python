@@ -1,3 +1,4 @@
+from Scripts import potions, spoils
 from Scripts.Classes.duel import DuelState, Guard
 from Scripts.Classes.roster import bindings
 from Scripts.audio_controls import apply_preset, effect, reset_effects
@@ -11,8 +12,8 @@ from Scripts.journeys import journey_of
 import math
 import random
 from Scripts.encounters import (
-    TRAIT_DESCRIPTIONS, Expedition, brew, bubble, enter_phase, equipped_traits, finish_action, gear_drop, guard_key, healing_factor,
-    interrupt, mend, mirror, next_phase, plan_of, potion_rules, rest_percent, road_foe, smoulder, store_gear, touch,
+    Expedition, brew, bubble, enter_phase, equipped_traits, finish_action, guard_key, healing_factor,
+    interrupt, mend, mirror, next_phase, plan_of, potion_rules, road_foe, smoulder, store_gear, touch,
 )
 from Scripts.Screens.canvas import Canvas, Stage, ease_out, play_frames, span
 import shutil
@@ -72,9 +73,11 @@ def player_turn():
             battle_show_data(True, focus=focus)
 
     battle_show_data(player_turn=True)
+    kept = None
     while True:
-        pressed = key(timeout=idle, mouse=mouse, hover=True)
-        move = None
+        # An event that came while the heal key was watched counts here.
+        pressed, kept = kept or key(timeout=idle, mouse=mouse, hover=True), None
+        move, trigger = None, "mouse"
         if pressed == "TIMEOUT":
             if idle:
                 _render_combat(True, focus=focus)
@@ -83,6 +86,9 @@ def player_turn():
             index = command_target(pressed)
             if pressed.get("event") == "move" and index != focus:
                 focus = index
+                battle_show_data(True, focus=focus)
+            elif index is not None and index < commands and moves[index] == "heal" and _right_click(pressed):
+                choose_potion()
                 battle_show_data(True, focus=focus)
             elif _left_click(pressed) and index is not None:
                 if index == 7:
@@ -95,7 +101,7 @@ def player_turn():
                 if foe is not None and foe.hp > 0:
                     aim(foe)
         else:
-            pressed = str(pressed).lower()
+            pressed = trigger = str(pressed).lower()
             move = next((name for name, binding in keys.items() if binding == pressed), None)
             if move is None and pressed in ("up", "down"):
                 step = -1 if pressed == "up" else 1
@@ -124,7 +130,12 @@ def player_turn():
                 return
             battle_show_data(True, focus=focus)
         elif move == "heal":
-            if drink_potion():
+            held, kept, ready = watch_heal(trigger)
+            if held:
+                if choose_potion(trigger):
+                    held, ready = False, None
+                battle_show_data(True, focus=focus)
+            if not held and drink_potion(uncorked=bool(ready)):
                 return
         elif move == "guard" and player.duel_state.available("guard"):
             game.goto = raise_guard
@@ -203,33 +214,141 @@ def _leave_fight():
     game.goto = away or battle_lose
 
 
-def drink_potion():
+# Seconds the heal key or button is held until the potions are shown. Held keys repeat a little sooner than that.
+HOLD = .55
+# A repeat that comes later than expected still means a held key, never a second potion.
+LATE = 1.3
+_heal_pressed = -LATE
+
+
+def _right_click(event):
+    return event.get("event") in ("down", "double") and event.get("button") == "right"
+
+
+def _hand():
+    """The potion at hand, and why it cannot be drunk right now."""
+    from Scripts.functions import game, player
+
+    journey = journey_of(getattr(game, "expedition", None))
+    potion = potions.at_hand(player, journey)
+    return potion, potions.obstacle(player, player.duel_state, potion.key, journey.potions_for(player, potion.key))
+
+
+def watch_heal(trigger):
+    """Tell a tap of the heal key or button from holding it. The bottle is already opened meanwhile.
+
+    Returns (held, an event that belongs to somebody else, whether the bottle is open).
+    """
+    global _heal_pressed
+
+    began, late = time.monotonic(), time.monotonic() - _heal_pressed < LATE
+    _heal_pressed = began
+    if late and trigger != "mouse":
+        return True, None, False
+    held, tapped, other = False, False, None
+    potion, obstacle = _hand()
+
+    def listen(wait):
+        nonlocal held, tapped, other
+        event = key(timeout=wait, mouse=trigger == "mouse")
+        if event == "TIMEOUT":
+            held = held or trigger == "mouse" and not tapped and time.monotonic() - began >= HOLD
+        elif isinstance(event, dict):
+            tapped = tapped or event.get("event") == "up"
+        elif str(event).lower() == trigger:
+            held = True
+        else:
+            other = event
+        return held or other is not None
+
+    if not obstacle:
+        animate("heal", "windup", plan=potion.key, skip=listen)
+    while not (held or tapped or other is not None) and time.monotonic() - began < HOLD:
+        listen(.03)
+    return held or trigger == "mouse" and not tapped and other is None, other, not obstacle
+
+
+def choose_potion(use=None):
+    """Show every potion in front of the arena. Returns whether the chosen one should be drunk right away."""
+    from Scripts.functions import animations_enabled, enemy, game, player, setting
+    from Scripts.Screens import battle_motion as motion
+    from Scripts.Screens.canvas import GREEN, MUTED, PEACH
+    from Scripts.Screens.cave_rooms import _esc
+    from Scripts.Screens.potion_menu import pick_potion
+    from Scripts.Settings.key_labels import settings_key_label
+    from Scripts.functions import bind
+
+    journey = journey_of(getattr(game, "expedition", None))
+    ground = motion.draw_arena(player, enemy, _clock() if animations_enabled() else 0.0,
+                               top=motion.TOP if getattr(setting, "battle_log", True) else motion.LOW_TOP, state=player.duel_state)
+    entries = []
+    for potion in potions.POTIONS.values():
+        count = journey.potions_for(player, potion.key)
+        if potion.key not in journey.potion_kinds:
+            obstacle = "The caves only know healing potions"
+        else:
+            obstacle = potions.obstacle(player, player.duel_state, potion.key, count)
+        words = (obstacle, PEACH) if obstacle else ("Free to drink this turn", GREEN) if _drinks_free(player) else ("Drinking it now ends your turn", MUTED)
+        entries.append((potion, count, bool(count), (words,)))
+    at_hand = potions.at_hand(player, journey).key
+    label = settings_key_label(getattr(bind, "heal", "h"))
+    try:
+        picked = pick_potion(ground, "Potions", entries, at_hand, held=at_hand, use=use if use != "mouse" else str(getattr(bind, "heal", "h")).lower(),
+                             keys=(("← →", "look"), ("Enter", "keep at hand"), (label, "drink it now"), (_esc(), "back")))
+    finally:
+        # The shelf was drawn over everything the fight had on the screen.
+        _stage.reset()
+    if picked is None:
+        return False
+    if picked[0] in journey.potion_kinds and picked[0] != at_hand:
+        player.potion_choice = picked[0]
+        player.save()
+    return picked[1] and picked[0] in journey.potion_kinds
+
+
+def _drinks_free(player):
+    boons = getattr(player, "boons", None)
+    return player.duel_turn >= player.next_free_drink or bool(boons and boons.best("snack"))
+
+
+def drink_potion(uncorked=False):
+    """Drink the potion at hand. Returns whether that ended the turn."""
     from Scripts.functions import player, enemy, game
     journey = journey_of(getattr(game, "expedition", None))
-    if not journey.potions_for(player) or player.hp >= player.total_hp:
+    if not hasattr(player, "duel_state"):
+        player.duel_state = DuelState(player)
+    potion, obstacle = _hand()
+    if obstacle:
         _cue("error2", channel="sound")
         battle_show_data(True)
         return False
     boons = getattr(player, "boons", None)
-    free = player.duel_turn >= player.next_free_drink or bool(boons and boons.best("snack"))
+    free = _drinks_free(player)
     percent, interval = potion_rules(player.level, getattr(game, "expedition", None))
     if "Second Wind" in player.combat_traits and player.hp * 2 < player.total_hp:
         percent += 8
     percent *= journey.potion_power
-    whole = round(player.total_hp*percent/100*healing_factor(enemy, player)*player.healing_received_multiplier)
+    whole = round(player.total_hp*percent/100*healing_factor(enemy, player)*player.healing_received_multiplier) if potion.key == "heal" else 0
     amount = min(player.total_hp-player.hp, whole)
-    animate("heal", "windup")
-    journey.use_potion(player)
+    if not uncorked:
+        animate("heal", "windup", plan=potion.key)
+    journey.use_potion(player, potion.key)
     record_feat(player, potions_drunk=1)
-    _restore(player, whole)
+    if potion.key == "heal":
+        _restore(player, whole)
+    else:
+        charged = player.duel_state.ultimate >= player.duel_state.full
+        potions.drink(player, player.duel_state, potion.key, free)
     if boons:
         boons.drank(player)
     player.next_free_drink = player.duel_turn + interval
     if not free and "Well Rested" not in player.combat_traits:
         player.potion_slow = 2
     player.save()
-    _record_battle_action("player", f"Drank a potion. Recovered {amount} HP.")
-    animate("heal", "impact", amount=amount)
+    _record_battle_action("player", f"Drank a potion. Recovered {amount} HP." if potion.key == "heal" else f"Drank a {potion.name}. {potion.effect}")
+    animate("heal", "impact", amount=amount, plan=potion.key)
+    if potion.key == "spark" and not charged and player.duel_state.ultimate >= player.duel_state.full:
+        _cue("duel_ready")
     if free:
         battle_show_data(True)
     else:
@@ -402,7 +521,7 @@ def settle_victory():
         record_lifetime(player, battles_won=1, battle_xp_earned=earned, battle_gold_earned=gold + extra_gold)
     journey_of(run).settled(player, share)
     player.save()
-    game.battle_reward_offer = gear_drop(player.level)
+    game.battle_reward_offer = spoils.roll(player.level, fight.total("gold_reward"), carried)
     game.battle_reward_claimed = False
     return Victory(
         text, tier, fight.name, total_xp - health_xp, health_xp, bonus, gold, extra_gold, balance, start, carried,
@@ -757,7 +876,7 @@ def battle_show_data(player_turn=False, focus=None):
 BEATS = {"windup": .5, "impact": .95, "finish": 1.25}
 # Moves that take shorter or longer than their beat.
 PACE = {"nap": 1.1, "shard": .7, "splinter": .7, "poison": .6, "burn": .6, "bleed": .6, "guard": .62, "staggered": .7, "foe_guard": .75, "mend": .85, "shark": .95, "pigeons": .95, "fall": .7, "phase": 1.7}
-WINDUP_CUES = {"attack": "duel_swing", "skill": "duel_swing", "ult": "duel_charge", "riposte": "duel_swing", "heal": "duel_drink"}
+WINDUP_CUES = {"attack": "duel_swing", "skill": "duel_swing", "ult": "duel_charge", "riposte": "duel_swing", "heal": "duel_uncork"}
 IMPACT_CUES = {"attack": "duel_hit", "skill": "duel_shatter", "ult": "duel_hammer", "riposte": "duel_hit", "heal": "duel_heal"}
 # Classes that replace the Warrior's sounds: (windup, impact) for each move.
 CLASS_CUES = {
@@ -791,6 +910,9 @@ def _beat_cue(move, beat, name, critical, prevented, kind="warrior", plan="strik
             if plan == "drain":
                 _cue("duel_drain")
             _cue(GUARD_CUES.get(kind, "duel_block") if prevented else landing, vary=.05)
+    elif move == "heal" and beat == "impact":
+        _cue("duel_drink", vary=.05)
+        _cue(potions.POTIONS.get(plan, potions.HEAL).sound, vary=.03)
     elif move in WOUND_CUES:
         _cue(WOUND_CUES[move], vary=.05)
     elif beat == "windup":
@@ -803,7 +925,7 @@ def _beat_cue(move, beat, name, critical, prevented, kind="warrior", plan="strik
         _cue("duel_critical" if critical and move != "ult" else IMPACT_CUES[move], vary=.04)
 
 
-def animate(move, beat, *, amount=0, critical=False, prevented=0, blows=1, foe=None, guard=None, plan="strike", splash=(), falling=(), before=0, banner=""):
+def animate(move, beat, *, amount=0, critical=False, prevented=0, blows=1, foe=None, guard=None, plan="strike", splash=(), falling=(), before=0, banner="", skip=None):
     """Play one beat of a move, draining health bars as the hit lands.
 
     foe is the one that acts or suffers, usually the target. splash holds
@@ -862,7 +984,7 @@ def animate(move, beat, *, amount=0, critical=False, prevented=0, blows=1, foe=N
                 view[side, "ghost"] = old + (after[side] - old) * faded
         _render_combat(mine, shot=shot, view=view, banner=max(t, .001) if banner else 0.0, heading=banner)
 
-    play_frames(seconds, draw, skip=_skip_requested)
+    play_frames(seconds, draw, skip=skip or _skip_requested)
     if beat != "windup":
         _shown_health.update(after)
 
@@ -1154,6 +1276,12 @@ def battle_loop():
     if hero:
         player.duel_turn += 1
         player.potion_slow = max(0, player.potion_slow-1)
+        renewed = potions.turn(player)
+        if renewed:
+            gained = _restore(player, player.total_hp * renewed / 100 * healing_factor(enemy, player) * getattr(player, "healing_received_multiplier", 1))
+            if gained:
+                _record_battle_action("player", f"The Renewal Potion restored {gained} HP.")
+                _cue("duel_mend", 1.12)
         journey_of(getattr(game, "expedition", None)).turn(player)
         burned = smoulder(player)
         if burned:
@@ -1175,6 +1303,7 @@ def prepare_combat_state(carry=False):
     player.hp = min(player.total_hp, previous_hp + max(0, player.total_hp - previous_max))
     player.combat_traits = equipped_traits(item, armor, head)
     player.duel_turn = player.potion_slow = 0
+    player.tonics = {}
     player.next_free_drink = 1
     player.av = player.embers = 0
     player.spores = False
@@ -1249,9 +1378,9 @@ def bank_expedition():
     game.expedition = None
 
 
-def battle_decision(title, lines, options, shop=False, **scene):
-    """Let the player choose an option. scene holds what the picture needs."""
-    from Scripts.Screens.battle_layout import decision_canvas, decision_target
+def battle_decision(title, lines, options, **scene):
+    """Let the player choose at the camp, where potions are sold too. scene holds what the picture needs."""
+    from Scripts.Screens.battle_layout import camp_canvas, decision_target
     from Scripts.functions import animations_enabled, game, player, setting
 
     selected, message, hovered = 0, "", None
@@ -1259,29 +1388,15 @@ def battle_decision(title, lines, options, shop=False, **scene):
     opened = time.monotonic()
     drawn = None
     _stage.reset()
-
-    def draw(**moment):
-        if shop:
-            moment.setdefault("hovered", hovered)
-        _stage.show(decision_canvas(title, lines, options, selected, shop=shop, message=message, clock=_clock(), **scene, **moment))
-
-    def finish():
-        if not shop:
-            _cue("duel_reward")
-            if animated:
-                play_frames(.45, lambda t: draw(taken=t))
-        return selected
-
-    if not shop and animated:
-        _cue("duel_cards")
     while True:
         current = (selected, message, hovered)
         if animated or drawn != current:
-            draw(appear=span(time.monotonic(), opened, opened + .8) if animated else 1.0)
+            _stage.show(camp_canvas(title, lines, options, selected, message=message, clock=_clock(), hovered=hovered,
+                                    appear=span(time.monotonic(), opened, opened + .8) if animated else 1.0, **scene))
             drawn = current
         event = key(timeout=_stage.pace(True) if animated else None, mouse=getattr(setting, "mouse_controls", False), hover=True)
         if isinstance(event, dict):
-            target = decision_target(event, len(options), shop)
+            target = decision_target(event, len(options))
             clicked = _left_click(event)
             if not clicked and event.get("event") != "move":
                 continue
@@ -1292,7 +1407,7 @@ def battle_decision(title, lines, options, shop=False, **scene):
                 if target is not None and target != "shop":
                     selected = target
                     if clicked:
-                        return finish()
+                        return selected
                 continue
         if not isinstance(event, str) or event == "TIMEOUT":
             continue
@@ -1302,11 +1417,10 @@ def battle_decision(title, lines, options, shop=False, **scene):
             selected = (selected + (-1 if back else 1)) % len(options)
             _cue("map_switch3" if back else "map_switch2", channel="sound")
         elif event in ("enter", "space"):
-            return finish()
+            return selected
         elif len(event) == 1 and "1" <= event <= str(len(options)):
-            selected = int(event) - 1
-            return finish()
-        elif event == "p" and shop:
+            return int(event) - 1
+        elif event == "p":
             run = getattr(game, "expedition", None)
             price = 50 + 8 * player.level
             if run is not None and run.active and run.gold >= price:
@@ -1314,70 +1428,162 @@ def battle_decision(title, lines, options, shop=False, **scene):
                 player.healing_potions += 1
                 player.save()
                 _cue("payment_success", channel="sound")
-                message = f"Bought one! You have {player.healing_potions} potions."
+                message = f"Bought one! You have {player.healing_potions} healing potions."
             else:
                 _cue("payment_failed", channel="sound")
                 message = f"You need {price} carried gold."
 
 
+def pick_spoil(finds, facts, place):
+    """The chest opens, and the hero takes one of the finds. Returns its number."""
+    from Scripts.functions import animation_rate, animations_enabled, player, setting
+    from Scripts.Screens import spoils_scene as scene
+    from Scripts.player_colors import color_stops
+
+    animated, chosen, drawn = animations_enabled(), 0, None
+    waiting = scene.cues(finds) if animated else []
+    rate = max(.1, animation_rate())
+    stops, opened = color_stops(player), time.monotonic()
+    _stage.reset()
+
+    def show(t, taken=None):
+        _stage.show(scene.spoils_canvas(finds, chosen, _clock(), t, place=place, stops=stops, facts=facts, taken=taken))
+
+    def browse(index):
+        nonlocal chosen
+        if index != chosen:
+            chosen = index
+            _cue("duel_spoils_hop", (.9, 1.0, 1.12)[index])
+
+    if not animated:
+        _cue("duel_spoils")
+    while True:
+        t = (time.monotonic() - opened) * rate if animated else 99.0
+        while waiting and t >= waiting[0][0]:
+            _, name, pitch = waiting.pop(0)
+            _cue(name, pitch)
+        if animated or drawn != chosen:
+            show(t)
+            drawn = chosen
+        event = key(timeout=_stage.pace(True) if animated else None, mouse=getattr(setting, "mouse_controls", False), hover=True)
+        if event == "TIMEOUT":
+            continue
+        taken = False
+        if isinstance(event, dict):
+            index = scene.spoils_target(event, len(finds))
+            if event.get("event") == "wheel" and event.get("delta"):
+                browse((chosen + (-1 if event["delta"] > 0 else 1)) % len(finds))
+            elif index is not None and event.get("event") in ("move", "down") and t >= scene.READY:
+                browse(index)
+                taken = _left_click(event)
+            if not taken and not _left_click(event):
+                continue
+        elif isinstance(event, str):
+            event = event.lower()
+            if event in ("left", "up", "right", "down", "tab"):
+                browse((chosen + (-1 if event in ("left", "up") else 1)) % len(finds))
+            elif len(event) == 1 and "1" <= event <= str(len(finds)):
+                browse(int(event) - 1)
+                taken = True
+            else:
+                taken = event in ("enter", "space", " ")
+        if t < scene.READY:
+            # Nobody should take something before seeing what it is. The key only opens the chest faster.
+            waiting.clear()
+            opened = time.monotonic() - scene.READY / rate
+            continue
+        if taken:
+            break
+    waiting.clear()
+    find = finds[chosen]
+    if find.inside is None:
+        _cue(TAKE_CUES[find.kind])
+        if animated:
+            play_frames(scene.TAKE / rate, lambda part: show(99.0, part * scene.TAKE), skip=_skip_requested)
+        return chosen
+    # The sack keeps its secret until it bursts, and what was in it stays until it was seen.
+    _cue("duel_sack")
+    burst = [(scene.BURST, "duel_sack_open"), (scene.BURST + .12, TAKE_CUES[find.inside.kind])]
+
+    def reveal(part):
+        taken = part * scene.REVEAL
+        while burst and taken >= burst[0][0]:
+            _cue(burst.pop(0)[1])
+        show(99.0, taken)
+
+    if animated:
+        if play_frames(scene.REVEAL / rate, reveal, skip=_skip_requested) and burst:
+            _cue(burst[-1][1])
+            show(99.0, scene.REVEAL)
+    else:
+        show(99.0, scene.REVEAL)
+        while key(mouse=getattr(setting, "mouse_controls", False)) == "TIMEOUT":
+            pass
+    return chosen
+
+
+TAKE_CUES = {"gold": "duel_coins", "dust": "duel_take_dust", "gem": "duel_take_gem", "potion": "duel_pocket", "supplies": "duel_pocket",
+             "gear": "duel_take_gear", "fragment": "scene_shard"}
+
+
+def grant_spoil(find, run=None):
+    """Hand over a find. On an expedition, gold and gear are only carried. Returns the file of new gear, or None. The caller saves."""
+    from Scripts.functions import PROJECT_ROOT, player, record_lifetime, setting
+
+    find = find.inside or find
+    if find.kind == "gold":
+        if run is not None:
+            run.gold += find.amount
+        else:
+            player.money += find.amount
+            record_lifetime(player, battle_gold_earned=find.amount)
+    elif find.kind == "dust":
+        player.dust = getattr(player, "dust", 0) + find.amount
+    elif find.kind == "gem":
+        player.gems = getattr(player, "gems", 0) + find.amount
+    elif find.kind == "potion":
+        potions.add(player, find.detail, find.amount)
+    elif find.kind == "supplies":
+        player.hp = min(player.total_hp, player.hp + round(player.total_hp * find.amount / 100))
+        potions.add(player, "heal")
+    elif run is not None:
+        run.gear.append(find.drop)
+    else:
+        return store_gear(PROJECT_ROOT, find.drop, getattr(setting, "backup_count", 3))
+    return None
+
+
 def battle_rewards():
-    from Scripts.functions import PROJECT_ROOT, enemy, game, player, setting, sound
-    from Scripts.functions import record_lifetime
+    from Scripts.functions import PROJECT_ROOT, enemy, game, player
     from Scripts.save_backups import backup_transaction
+    from Scripts.Screens.canvas import GOLD, INK
+
     run = getattr(game, "expedition", None)
-    spoils = fight_of(enemy).total("gold_reward")
-    in_run = run is not None and run.active
-    offer = getattr(game, "battle_reward_offer", None)
-    if offer is None:
-        offer = game.battle_reward_offer = gear_drop(player.level)
-        if offer[1][1] == "0d":
-            apply_preset("legendary")
-            sound("loot_legendary", channel="sfx")
+    if run is not None and not run.active:
+        run = None
+    fight = fight_of(enemy)
+    finds = getattr(game, "battle_reward_offer", None)
+    if finds is None:
+        finds = game.battle_reward_offer = spoils.roll(player.level, fight.total("gold_reward"), run is not None)
     if not getattr(game, "battle_reward_claimed", False):
-        category, parts = offer
-        rest = rest_percent(player.level)
-        choice = battle_decision("CHOOSE YOUR SPOILS", [
-            f"XP is already secured  ·  Health {player.hp:,} / {player.total_hp:,}  ·  "
-            + (f"Carrying {run.gold:,} gold" if in_run else "Battle gold is already secured"),
-            "Gold upgrades equipment and magic dust upgrades fragments. Gear you don't need can be salvaged for both.",
-        ], [
-            ("Gold", f"Gain {round(spoils * .5)} extra gold."),
-            ("Rest and supplies", f"Restore {rest}% HP and receive 1 Healing Potion."),
-            (parts[2], f"Level {parts[3]} · {'ATK' if category == 'Weapons' else 'DEF'} {parts[4]}. "
-             + TRAIT_DESCRIPTIONS[parts[10] if category == "Weapons" else parts[6]]),
-        ], category=category)
-        previous_player = vars(player).copy()
-        previous_gold = run.gold if in_run else None
-        previous_gear = list(run.gear) if in_run else None
-        created_path = None
+        facts = ((f"♥ {player.hp:,} / {player.total_hp:,}", INK), ("   ", INK), (f"◈ {run.gold:,} carried", GOLD)) if run is not None else ()
+        find = finds[pick_spoil(finds, facts, getattr(fight, "place", None) or getattr(fight.foes[0], "name", "Goblin"))]
+        before, created = vars(player).copy(), None
+        carried = (run.gold, list(run.gear)) if run is not None else None
         try:
             with backup_transaction(PROJECT_ROOT):
-                if choice == 0:
-                    bonus = round(spoils * .5)
-                    if in_run:
-                        run.gold += bonus
-                    else:
-                        player.money += bonus
-                        record_lifetime(player, battle_gold_earned=bonus)
-                elif choice == 1:
-                    player.hp = min(player.total_hp, player.hp + round(player.total_hp * rest / 100))
-                    player.healing_potions += 1
-                elif in_run:
-                    run.gear.append(offer)
-                else:
-                    created_path = store_gear(PROJECT_ROOT, offer, getattr(setting, "backup_count", 3))
+                created = grant_spoil(find, run)
                 player.save()
         except Exception:
             vars(player).clear()
-            vars(player).update(previous_player)
-            if in_run:
-                run.gold = previous_gold
-                run.gear[:] = previous_gear
-            if created_path is not None:
-                created_path.unlink(missing_ok=True)
+            vars(player).update(before)
+            if run is not None:
+                run.gold, run.gear[:] = carried
+            if created is not None:
+                created.unlink(missing_ok=True)
             raise
         game.battle_reward_claimed = True
-    if in_run:
+    if run is not None:
         game.goto = expedition_camp
     else:
         return_from_adventure()
@@ -1387,7 +1593,7 @@ def _camp_decision(*lines, **scene):
     """Ask at the campfire. Ambience loops, so the fire is put out on every way out."""
     _cue("duel_camp", channel="ambient")
     try:
-        return battle_decision(*lines, shop=True, **scene)
+        return battle_decision(*lines, **scene)
     finally:
         _cue("STOP duel_camp", channel="sound")
 
@@ -1407,7 +1613,7 @@ def expedition_camp():
     gang = fight_of(upcoming)
     choice = _camp_decision("CAMP · LEAVE OR PUSH ON?", [
         f"Cleared {run.stage + 1} / {run.length} encounters.",
-        f"Health {player.hp} / {player.total_hp}; potions {player.healing_potions}.",
+        f"Health {player.hp} / {player.total_hp}; potions {potions.total(player)}.",
         f"At risk: {run.gold} gold and {len(run.gear)} pieces of gear.",
         "Defeat, forfeit or closing the game loses unbanked loot. XP stays.",
         f"NEXT: Lv{upcoming.level} {gang.name} · {upcoming.personality}",

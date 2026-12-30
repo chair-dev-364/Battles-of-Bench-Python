@@ -145,7 +145,7 @@ class Duel(Journey):
     def warning(self):
         return "It costs you nothing.", "He will write a poem about it."
 
-    def potions_for(self, player):
+    def potions_for(self, player, kind="heal"):
         return 0
 
     def gift(self, gift):

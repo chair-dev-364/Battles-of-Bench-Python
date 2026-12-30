@@ -2,9 +2,10 @@
 from Scripts.achievements import ACHIEVEMENTS
 from Scripts.functions import CHARACTER_MAX_LEVEL, format_number
 from Scripts.player_colors import PALETTE
-from Scripts.Screens import award_popup, defeat_scene, levelup_scene, trophy_scene, victory_scene
+from Scripts.Screens import award_popup, defeat_scene, levelup_scene, spoils_scene, trophy_scene, victory_scene
 from Scripts.Screens.progression import level_gains
 from Scripts.Screens.village_scene import village_canvas
+from Scripts.spoils import Spoil
 from Scripts.Tools.preview import Clip
 
 TICK = .085  # seconds between two counting sounds, as after a real battle
@@ -59,6 +60,18 @@ def _defeat():
         lost, _stops, CHARACTER_MAX_LEVEL, t, t, timing, leveled=_since(t, leveled), number=format_number), tuple(sorted(cues)), still=1)
 
 
+def _spoils(title, finds, chosen, take, foe):
+    """The chest opens, and one of the finds is taken."""
+    pick = spoils_scene.READY + 1.6
+    find = finds[chosen]
+    cues = [(at, f"{name} {pitch:.3f}") for at, name, pitch in spoils_scene.cues(finds)]
+    cues += [(pick, "duel_sack"), (pick + spoils_scene.BURST, "duel_sack_open")] if find.inside else []
+    cues.append((pick + (spoils_scene.BURST + .12 if find.inside else 0), take))
+    end = pick + (spoils_scene.REVEAL if find.inside else spoils_scene.TAKE)
+    return Clip(title, end, lambda t: spoils_scene.spoils_canvas(
+        finds, chosen, t, min(t, pick), place=foe, stops=_stops(24), taken=t - pick if t > pick else None), tuple(sorted(cues)), still=.5)
+
+
 def level_up(before, after):
     rise = levelup_scene.Rise(before, after, level_gains(before, after))
     title = f"Level {before} → {after}" + (f": {rise.color[1]}" if rise.color else "")
@@ -85,6 +98,12 @@ def groups():
         _victory("Victory: two stars", 2, 2, "Orc"),
         _victory("Victory: three stars, level up", 3, 2, "Troll", (24, 700, 1000)),
         _victory("Victory: extreme, with fireworks", 3, 3, "Dragon", (24, 700, 1000)),
+        _spoils("Rewards: a splendid pouch", (
+            Spoil("supplies", "Supplies", "Comes with a Healing Potion."), Spoil("gold", "Splendid pouch of gold", "1,250 extra gold.", 2, 1250),
+            Spoil("potion", "2 Strength Potions", "Your moves deal 20% more damage for 3 turns.", 1, 2, "might")), 1, "duel_coins", "Goblin"),
+        _spoils("Rewards: the mystery sack", (
+            Spoil("sack", "Mystery sack", "Could be anything. It is worth more than it looks, and it just moved.", inside=Spoil("gem", "Loose gems", "2 gems. Somebody will miss them.", 2, 2)),
+            Spoil("dust", "Fine jar of dust", "60 magic dust for your fragments.", 1, 60), Spoil("gem", "A loose gem", "1 gem. Somebody will miss it.", 1, 1)), 0, "duel_take_gem", "Dragon"),
         _defeat(),
         level_up(22, 23),
         level_up(24, 25),

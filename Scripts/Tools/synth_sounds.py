@@ -2250,6 +2250,177 @@ def scene_stamp(rng):
     return m.room(rng, 1, .24, 3000), .06
 
 
+def duel_uncork(rng):
+    # A cork leaves a small bottle, and the drink answers.
+    m = Mix(.7).add(air(rng, .12, curve(.12, (0, 700), (.12, 1900)), .4) * curve(.12, (0, 0), (.1, 1), (.12, 0)), 0, .22)
+    m.add(thump(.14, 760, 300, .016, .026), .1, 1).add(air(rng, .05, 1700, .7) * swell(.05, .001, .008), .1, .7)
+    for index in range(3):
+        m.add(_bubble(rng, 380 + 90 * index, 560 + 120 * index), .17 + index * .06, .22, -.2 + .2 * index)
+    return m.room(rng, .4, .16, 2600), .085
+
+
+def duel_bottles(rng):
+    # A case is set down, and seven bottles touch each other.
+    m = Mix(1.5).add(thump(.26, 190, 88, .02, .05), 0, 1).add(air(rng, .16, 520, .8) * swell(.16, .004, .03), 0, .5)
+    for index in range(7):
+        pitch = 820 * (1.09 ** index) * rng.uniform(.98, 1.02)
+        m.add(ring(.7, [(pitch, .5, .12), (pitch * 2.32, .22, .07), (pitch * 4.1, .06, .03)], .002, rng), .05 + index * .042, .2, -.7 + index * .23)
+        m.add(thump(.08, 420, 260, .008, .012), .05 + index * .042, .2, -.7 + index * .23)
+    return m.room(rng, .8, .22, 3200), .075
+
+
+def duel_clink(rng):
+    # One bottle is turned to the front.
+    m = Mix(.8).add(thump(.1, 380, 220, .009, .018), 0, .7).add(ring(.6, [(980, .5, .11), (2290, .2, .06), (3900, .05, .03)], .002, rng), .004, .26)
+    m.add(_bubble(rng, 420, 560), .06, .22)
+    return m.room(rng, .5, .18, 3000), .05
+
+
+def duel_pocket(rng):
+    # Into the bag: glass against leather, and the strap.
+    m = Mix(1.0).add(air(rng, .22, curve(.22, (0, 900), (.22, 420)), .7) * swell(.22, .03, .05), 0, .8).add(thump(.2, 210, 105, .016, .04), .11, 1)
+    m.add(ring(.5, [(1240, .4, .08), (2880, .14, .05)], .002, rng), .11, .2)
+    m.add(harp(.9, D4, .24), .13, .24).add(harp(.9, A4, .26), .19, .2)
+    return m.room(rng, .5, .18, 2800), .08
+
+
+def duel_might(rng):
+    # Two deep heartbeats, and iron that wakes up.
+    m = Mix(2.0)
+    for at, level in ((0, .8), (.17, 1)):
+        m.add(thump(.45, 130, 54, .03, .12), at, level)
+    m.add(air(rng, .8, curve(.8, (0, 200), (.5, 900), (.8, 500)), .6) * swell(.8, .2, .16), .1, .55)
+    m.add(anvil(1.2, D3, rng, .6, .5), .34, .5).add(choir(1.4, (D3, A3, D4), rng, .12, .32), .3, .8)
+    return m.room(rng, .9, .26, 2400), .13
+
+
+def duel_stone(rng):
+    # Slabs close around the hero, one after the other.
+    m = Mix(1.9)
+    for index in range(4):
+        m.add(thump(.35, 175 - 22 * index, 62, .02, .07), index * .12, .7 + .1 * index, -.5 + index * .33)
+        m.add(air(rng, .2, 480 - 50 * index, .7) * swell(.2, .003, .04), index * .12, .7, -.5 + index * .33)
+    m.add(mallet(1.4, D3, .5), .4, .7).add(mallet(1.4, A3, .45), .42, .5).add(choir(1.1, (D3, A3), rng, .1, .28), .4, .5)
+    return m.room(rng, .9, .26, 2000), .125
+
+
+def duel_haste(rng):
+    # Three gusts, each quicker, and a run up the harp.
+    m = Mix(1.7)
+    for index, at in enumerate((0, .16, .28)):
+        m.add(swish(rng, .3 - .05 * index, 500 + 200 * index, 1700 + 700 * index, .45), at, .8, -.7 + .7 * index)
+    for index, note in enumerate((D4, FS4, A4, B4, D5, FS5)):
+        m.add(harp(.9, note, .26), .16 + .055 * index - .003 * index * index, .3, -.5 + .2 * index)
+    return m.room(rng, .8, .26, 3600), .1
+
+
+def duel_aim(rng):
+    # Everything goes quiet but one drawn string and one clear point.
+    m = Mix(2.2).add(air(rng, .7, curve(.7, (0, 1500), (.55, 420), (.7, 380)), .5) * curve(.7, (0, 0), (.15, .8), (.6, .25), (.7, 0)), 0, .4)
+    m.add(choir(1.5, (A3, E4), rng, .3, .4), .05, .6)
+    m.add(mallet(1.6, D5, .5), .5, .5).add(harp(1.5, A4, .5), .5, .35).add(thump(.12, 340, 200, .01, .02), .5, .5)
+    return m.room(rng, 1.1, .32, 3400), .1
+
+
+def duel_renewal(rng):
+    # Leaves unfold: soft rustles under a slow, warm chord.
+    m = Mix(2.6).add(choir(2.2, (D4, A4, FS5), rng, .35, .5), 0, .7)
+    grains(rng, m, 16, .05, 1.1, lambda part: air(rng, .1, rng.uniform(1300, 2900), .5) * swell(.1, .012, .02), .3, .7)
+    for index, note in enumerate((D4, A4, B4, FS5)):
+        m.add(harp(1.5, note, .5), .1 + index * .2, .34, -.4 + .27 * index)
+    return m.room(rng, 1.2, .32, 3600), .11
+
+
+def duel_spark(rng):
+    # Little discharges that gather into one full tone.
+    m = Mix(2.0)
+    grains(rng, m, 22, 0, .62, lambda part: air(rng, .03, rng.uniform(1500, 4200), .5) * swell(.03, .0008, rng.uniform(.003, .007)), .6, .8, order=lambda part: part ** .7)
+    m.add(air(rng, .75, curve(.75, (0, 260), (.65, 1300), (.75, 900)), .45) * curve(.75, (0, 0), (.6, 1), (.75, 0)), 0, .5)
+    m.add(thump(.4, 210, 74, .02, .09), .62, 1).add(choir(1.2, (D4, A4, D5), rng, .03, .32), .62, .8).add(mallet(1.2, A4, .35), .62, .4)
+    return m.room(rng, 1.0, .28, 3400), .12
+
+
+def duel_spoils(rng):
+    # The chest rattles, the lock gives in, the lid flies up and light pours out.
+    m = Mix(2.6)
+    for index in range(4):
+        m.add(thump(.1, 260 - 20 * (index % 2), 140, .01, .02), index * .062, .6, -.25 + .5 * (index % 2)).add(anvil(.2, 900, rng, .5, .03), index * .062, .05)
+    m.add(anvil(.5, 620, rng, .6, .1), .33, .2).add(thump(.5, 170, 62, .025, .1), .4, 1).add(air(rng, .5, curve(.5, (0, 400), (.2, 1700), (.5, 800)), .7) * swell(.5, .05, .12), .38, .6)
+    m.add(choir(1.8, (D4, FS4, A4, D5), rng, .16, .45), .42, .9)
+    for index, note in enumerate((D4, A4, D5, FS5)):
+        m.add(harp(1.5, note, .5), .44 + .06 * index, .36, -.45 + .3 * index)
+    return m.room(rng, 1.2, .3, 3400), .13
+
+
+def duel_spoils_land(rng):
+    # Something lands on a cushion of air.
+    m = Mix(1.3).add(swish(rng, .2, 500, 1700, .6), 0, .4).add(thump(.18, 260, 130, .014, .04), .1, .7)
+    m.add(mallet(1.1, D4, .32), .1, .6).add(harp(1.1, A4, .32), .12, .35)
+    return m.room(rng, .7, .24, 3000), .075
+
+
+def duel_spoils_rare(rng):
+    # Reserved for the best finds: a wide chord that keeps climbing.
+    m = Mix(3.2).add(choir(2.6, (D4, A4, D5, FS5), rng, .18, .7), 0, .9).add(thump(.6, 120, 52, .03, .14), 0, .7)
+    for index, note in enumerate((D4, FS4, A4, D5, FS5, A5, D6)):
+        m.add(harp(1.8, note, .6), .03 + index * .075, .36, -.6 + .2 * index)
+    m.add(mallet(1.9, D5, .6), .56, .3).add(mallet(1.9, A5, .5), .6, .18)
+    return m.room(rng, 1.6, .34, 3800), .13
+
+
+def duel_spoils_hop(rng):
+    # A look at the next find.
+    m = Mix(.6).add(thump(.09, 300, 190, .008, .016), 0, .7).add(harp(.6, A4, .14), .004, .3).add(air(rng, .07, 1300, .7) * swell(.07, .003, .014), 0, .3)
+    return m.room(rng, .35, .16, 2800), .045
+
+
+def duel_take_dust(rng):
+    # A jar is shaken once, and the grains settle.
+    m = Mix(2.0).add(thump(.12, 420, 240, .01, .02), 0, .5)
+    grains(rng, m, 30, .02, .7, lambda part: air(rng, .06, rng.uniform(2200, 4600), .4) * swell(.06, .004, .014), .3, .7, order=lambda part: part ** 1.4)
+    for index, note in enumerate((A4, D5, E5, A5)):
+        m.add(mallet(1.2, note, .3), .06 + index * .09, .3, -.4 + .27 * index)
+    m.add(choir(1.2, (D4, A4), rng, .15, .3), .05, .4)
+    return m.room(rng, 1.0, .3, 3800), .09
+
+
+def duel_take_gem(rng):
+    # A heavy stone turns in the light.
+    m = Mix(2.6).add(thump(.16, 330, 170, .012, .03), 0, .6)
+    for index, note in enumerate((D5, FS5, A5, D6)):
+        m.add(ring(2.0, [(note, .7, .5), (note * 2.01, .16, .25), (note * 2.76, .08, .12)], .005, rng), .03 + index * .07, .22, -.5 + .33 * index)
+    m.add(choir(1.8, (D4, A4, D5), rng, .2, .45), .06, .6).add(harp(1.5, D4, .5), .04, .4)
+    return m.room(rng, 1.4, .34, 4000), .095
+
+
+def duel_take_gear(rng):
+    # Steel leaves the chest and is held up.
+    m = Mix(1.9).add(air(rng, .34, curve(.34, (0, 900), (.3, 3000), (.34, 2600)), .5) * curve(.34, (0, 0), (.26, 1), (.34, 0)), 0, .45)
+    m.add(anvil(1.4, 440, rng, .75, .5), .3, .5).add(thump(.2, 200, 100, .014, .04), .3, .7)
+    m.add(harp(1.4, D4, .45), .32, .4).add(harp(1.4, A4, .45), .38, .34).add(choir(1.1, (D4, A4), rng, .08, .28), .32, .4)
+    return m.room(rng, .9, .26, 3400), .11
+
+
+def duel_sack(rng):
+    # Something inside wants out.
+    m = Mix(1.7)
+    for index in range(9):
+        at = .1 + 1.1 * (index / 9) ** .8
+        m.add(air(rng, .13, rng.uniform(380, 800), .6) * swell(.13, .012, .03), at, .5 + .06 * index, -.4 if index % 2 else .4)
+        m.add(thump(.12, rng.uniform(170, 260), 110, .012, .026), at, .35 + .06 * index, .3 if index % 2 else -.3)
+    m.add(air(rng, 1.15, curve(1.15, (0, 160), (1.15, 700)), .5) * curve(1.15, (0, 0), (1.05, .8), (1.15, 0)), .08, .4)
+    return m.room(rng, .4, .16, 2000), .09
+
+
+def duel_sack_open(rng):
+    # The seam gives, and there it is.
+    m = Mix(2.2).add(air(rng, .3, curve(.3, (0, 2400), (.3, 700)), .8) * swell(.3, .004, .06), 0, 1).add(thump(.4, 180, 64, .02, .09), .02, 1)
+    for index, note in enumerate((D4, A4, D5, FS5, A5)):
+        m.add(harp(1.5, note, .48), .08 + .05 * index, .36, -.5 + .25 * index)
+    m.add(choir(1.5, (D4, FS4, A4), rng, .08, .4), .06, .7)
+    return m.room(rng, 1.1, .3, 3600), .13
+
+
 RECIPES = {name: item for name, item in list(globals().items()) if name.startswith(("cave_", "duel_", "forge_", "keep_", "peak_", "ruins_", "scene_", "steppe_"))}
 
 

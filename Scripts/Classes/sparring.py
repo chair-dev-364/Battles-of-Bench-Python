@@ -110,7 +110,7 @@ def bout(player, foe, roll, *, prepare=None, turn=None):
     hero, other = SimpleNamespace(**vars(player)), copy(foe)
     other.hp, other.av = other.max_hp, 0
     Fight([other])
-    hero.boons, hero.hp, hero.av, hero.potion_slow = None, hero.total_hp, 0, 0
+    hero.boons, hero.hp, hero.av, hero.potion_slow, hero.tonics = None, hero.total_hp, 0, 0, {}
     hero.duel_state = DuelState(hero)
     hero.duel_state.pitch_tent(hero)
     if hero.duel_state.edge is not None:

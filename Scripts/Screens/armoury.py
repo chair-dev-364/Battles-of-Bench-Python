@@ -5,6 +5,7 @@ import random
 import time
 from types import SimpleNamespace
 
+from Scripts.potions import HEAL, POTIONS, SPECIAL
 from Scripts.Screens import duel_art as art
 from Scripts.Screens.canvas import HEIGHT, WIDTH, Canvas, Pixels, bake, dim, draw_title, ease_out, mix, span
 
@@ -149,13 +150,14 @@ SPRITES = {
     ),
 }
 SPRITES["dagger"] = SPRITES["knife"]
+SPRITES.update({f"{key} potion": SPRITES["potion"] for key in SPECIAL})
 
 
 @lru_cache(maxsize=64)
 def _sprite(kind, tint):
-    rows = SPRITES[kind]
+    rows, liquid = SPRITES[kind], POTIONS[kind.split()[0]].tint if kind.endswith(" potion") else HEAL.tint
     palette = (("L", tint), ("l", mix(tint, WHITE, .4)), ("w", mix(tint, WHITE, .78)), ("W", (196, 188, 176)), ("d", dim(tint, .45)), ("D", dim(tint, .62)),
-               ("g", BRASS), ("b", (150, 104, 74)), ("p", (232, 84, 104)), ("P", (176, 52, 82)), ("R", (255, 176, 186)), ("c", (188, 214, 226)), ("v", (104, 176, 108)))
+               ("g", BRASS), ("b", (150, 104, 74)), ("p", liquid), ("P", dim(liquid, .72)), ("R", mix(liquid, WHITE, .6)), ("c", (188, 214, 226)), ("v", (104, 176, 108)))
     return bake(rows, palette), max(map(len, rows)), len(rows)
 
 

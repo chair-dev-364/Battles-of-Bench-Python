@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from Scripts.save_backups import backup_before_write
 from Scripts.save_backups import backup_transaction
 from copy import copy
-from Scripts import awakening
+from Scripts import awakening, potions
 from Scripts.console_input import key
 from Scripts.player_colors import color_stops, portrait_colors
 import os
@@ -52,6 +52,7 @@ ITEM_ICONS = {
     **dict.fromkeys(("crown", "nightcap", "lantern", "muffs", "visor"), "⛑️"),
     **dict.fromkeys(("tent", "mitts", "robe", "cloak", "scales"), "👗"),
 }
+ITEM_ICONS.update({f"{key} potion": ITEM_ICONS["potion"] for key in potions.SPECIAL})
 
 
 INVENTORY_RARITY_STYLES = {
@@ -86,6 +87,31 @@ GEAR_TITLE_ART = {
         "\033[0;90;47m▄\033[0;37m   \033[0;90;47m▄\033[0;37m \033[0;90m▀\033[0;90;47m▄▄▄▄\033[0;37m \033[0;90;47m▄\033[0;37m \033[0;90;47m▄\033[0;37m   \033[0;90;47m▄\033[0;37m   \033[0;90;47m▄\033[0;37m \033[0;90m▀\033[0;90;47m▄▄▄▄\033[0;37m  \033[0;90m▀\033[0;90;47m▄\033[0;37m \033[0;90;47m▄▄▄▄\033[0;90m▀\033[0m",
     ),
 }
+
+
+# The letters of the titles above, for words that were not drawn by hand.
+_TITLE_INKS = {"R": "0;31m█", "u": "0;31m▄", "D": "0;90;41m▄", "M": "0;37;41m▒", "k": "0;90m▀", "g": "0;90;47m▄", "w": "0;37m▄", ".": "0;37m "}
+_TITLE_LETTERS = {
+    "P": ("uDDDu", "RuuuR", "Mkkk.", "g....", "....."),
+    "F": ("uDDDD", "Ruuu.", "Mkkk.", "g....", "....."),
+    "o": (".....", "uDDDu", "M...M", "kgggk", "....."),
+    "t": (".R.", "DRD", ".M.", ".kg", "..."),
+    "i": ("u", "R", "M", "g", "."),
+    "n": (".....", "RuDDu", "Mk..M", "g...g", "....."),
+    "s": (".....", "uDDD.", "kDDDw", "ggggk", "....."),
+    "r": (".....", "RuDDu", "Mk..k", "g....", "....."),
+    "a": (".....", "uDDDu", "Mk.uM", "kggkg", "....."),
+    "g": (".....", "uDDuR", "M..kM", "kggkg", "ggggk"),
+    "m": (".........", "RuDDuuDDu", "Mk..Mk..M", "g...g...g", "........."),
+    "e": (".....", "uDDDu", "MDDDD", "kgggg", "....."),
+}
+
+
+def _title_art(word):
+    return tuple("".join(f"\033[{_TITLE_INKS[mark]}" for mark in ".".join(_TITLE_LETTERS[letter][row] for letter in word)) + "\033[0m" for row in range(5))
+
+
+GEAR_TITLE_ART.update({"Consumables": _title_art("Potions"), "Fragments": _title_art("Fragments")})
 
 
 def draw_gear_title(category):
@@ -135,7 +161,7 @@ def inventory():
         setting.inventory_last_selections = selections
     player.load()
     counts = {category: inventory_item_count(category) for category in ("Weapons", "Bodywear", "Helmets", "Fragments")}
-    counts["Consumables"] = player.healing_potions
+    counts["Consumables"] = potions.total(player)
     owned = sum(counts.values())
     counts["Achievements"] = len(player.achievements)
     back = settings_key_label(bind.back)
@@ -173,7 +199,7 @@ STORE_STORIES = {
     "Bodywear": ("Check and equip your bodywear.", "piece"),
     "Helmets": ("Find something to protect your head.", "helmet"),
     "Fragments": ("Equip fragments and build set bonuses.", "fragment"),
-    "Consumables": ("Healing for the hard fights.", "healing potion"),
+    "Consumables": ("Bottled help for the hard fights.", "potion"),
     "Achievements": ("Everything you have done, and what is left to do.", "achievement"),
 }
 
@@ -1455,8 +1481,9 @@ def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, sh
             elif consumable:
                 subtitle = "(single-use potion)"
                 percent, interval = potion_rules(player.level, None)
+                heals, lasts = item_obj.potion.key == "heal", item_obj.potion.lasting
                 stats = [(17, "▣", "Owned", format_number(item_obj.quantity)),
-                         (18, "✚", "HP restored", f"{percent}%")]
+                         (18, "✚", "HP restored", f"{percent}%") if heals else (18, "◷", "Lasts", f"{potions.TURNS + (item_obj.potion.key == 'renewal')} turns" if lasts else "at once")]
             else:
                 rarity = {"08": "common", "02": "rare", "03": "special", "0d": "legendary", "0e": "divine", "0f": "ultra-divine"}.get(item_obj.rarity, "common")
                 type_name = str(getattr(item_obj, "type_raw", "weapon")).lower()
@@ -1499,8 +1526,9 @@ def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, sh
             details = [(26, xf + help_text + reset)]
         elif consumable:
             details = [
-                (26, f"{xf}✦ {bold}Effect:{unbold} Restores {percent}% of your maximum HP on the road.{reset}"),
+                (26, f"{xf}✦ {bold}Effect:{unbold} {f'Restores {percent}% of your maximum HP on the road.' if item_obj.potion.key == 'heal' else item_obj.potion.effect}{reset}"),
                 (27, f"{x7}Drink free every {interval} turns. Drinking sooner costs a turn.{reset}"),
+                (28, f"{x7}In a fight, hold {bind.heal.upper()} to switch between your potions.{reset}"),
             ]
         elif fragment:
             details, advanced = fragment_browser_details(item_obj)
@@ -1606,7 +1634,7 @@ def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, sh
         back = f"{xlred}{bold}[{bind.back.upper()}] ← 🏠 Back to inventory{reset}"
         print(f"\033[34;3H{edges[34]}│ {fit_text(back, 65)}{edges[34]} │{reset}", end="")
 
-        item_count = item_obj.quantity if consumable and item_obj else len(items)
+        item_count = sum(item.quantity for item in items.values()) if consumable else len(items)
         print(f"\033[5;74H{fit_text(f'{xf}{bold}{category_title} → Page {page + 1}/{page_count} (items: {format_number(item_count)})', 51)}", end="")
         if control_entries:
             hint = f"↑↓ pick · {equip_hint} equip · ←→ page"
@@ -1662,8 +1690,9 @@ def _weapons_menu():
     consumable = category == "Consumables"
     items, id_map = {}, {}
     if consumable:
-        items[1] = SimpleNamespace(name="Healing Potion", rarity="03", type_raw="potion",
-                                   quantity=max(0, int(getattr(player, "healing_potions", 0))))
+        for number, potion in enumerate(potions.POTIONS.values(), 1):
+            items[number] = SimpleNamespace(name=potion.name, rarity="03", type_raw="potion" if potion.key == "heal" else f"{potion.key} potion",
+                                            quantity=potions.owned(player, potion.key), potion=potion)
         d.length = len(items)
     else:
         id_map = sort_item_category(

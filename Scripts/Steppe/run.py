@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import json
 import random
 
+from Scripts import potions
 from Scripts.Caves import gems as shop
 from Scripts.Caves.buffs import Boons
 from Scripts.Caves.trip import win_gold
@@ -259,11 +260,11 @@ class Run(Journey):
         lost = f"You lose {self.gold:,} gold and {self.sticks} drumstick{'s' if self.sticks != 1 else ''}."
         return lost + (" The rest is safe behind the flag." if self.wave > FLAG else ""), super().warning()[1]
 
-    def potions_for(self, player):
-        return min(player.healing_potions, POTIONS - self.potions)
+    def potions_for(self, player, kind="heal"):
+        return min(potions.owned(player, kind), POTIONS - self.potions)
 
-    def use_potion(self, player):
-        player.healing_potions -= 1
+    def use_potion(self, player, kind="heal"):
+        potions.add(player, kind, -1)
         self.potions += 1
         self.save()
 

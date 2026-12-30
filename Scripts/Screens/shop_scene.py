@@ -5,7 +5,7 @@ import random
 
 from Scripts.Screens import duel_art as art
 from Scripts.Screens.canvas import (
-    EDGE, HEIGHT, INK, MUTED, WIDTH, Canvas, Pixels, bake, clamp, dim, ease_both, ease_in, ease_out, flare, mix, shorten, span,
+    EDGE, HEIGHT, INK, MUTED, WIDTH, Canvas, Pixels, bake, caption, clamp, dim, ease_both, ease_in, ease_out, flare, mix, shorten, span,
 )
 from Scripts.Screens.battle_motion import burst
 from Scripts.Screens.home_scene import IRON, Spot
@@ -30,7 +30,8 @@ def shop_spots(kind):
     shop = SHOPS[kind]
     return (Spot("back", "b", "City", 8, 10, 13, (2, 18, 18, 54), (255, 170, 160), True),) + tuple(
         Spot(str(amount), str(index + 1), label, 8, middle, stand, (middle - 13, 18, middle + 13, 54), shop["tone"])
-        for index, (amount, label, (middle, stand)) in enumerate(zip(AMOUNTS, shop["labels"], PLACES)))
+        for index, (amount, label, (middle, stand)) in enumerate(zip(AMOUNTS, shop["labels"], PLACES))) + (
+        (Spot("menu", "4", "Recipes", 10, 117, 104, (113, 36, 125, 54), (255, 214, 130)),) if kind == "potions" else ())
 
 
 SPOTS = {kind: shop_spots(kind) for kind in SHOPS}
@@ -68,7 +69,13 @@ def _machine(kind, size):
     return draw
 
 
+def _counter(pixels):
+    """Where the helper stands, with the recipes on a little screen."""
+    pixels.rect(112, 52, 14, 2, (70, 120, 124))
+
+
 PARTS = {kind: {"back": _doors, **{str(amount): _machine(kind, index) for index, amount in enumerate(AMOUNTS)}} for kind in SHOPS}
+PARTS["potions"]["menu"] = _counter
 
 
 @lru_cache(maxsize=4)
@@ -116,7 +123,7 @@ def _shard(tone):
 TINTS = ((130, 226, 170), (150, 200, 250), (222, 170, 250), (250, 206, 130), (250, 150, 150))
 
 
-def _stock(pixels, kind, clock, busy):
+def _stock(pixels, kind, clock, busy, bottle=art.FLASK):
     """What floats behind the glass of every machine."""
     for size, (middle, _) in enumerate(PLACES):
         half, top = (8, 10, 12)[size], (27, 23, 19)[size]
@@ -134,7 +141,7 @@ def _stock(pixels, kind, clock, busy):
                 rows = (1, 2, 2)[size]
                 x = middle + (index // rows - ((2, 4, 6)[size] / rows - 1) / 2) * 6
                 y = top + 6 + index % rows * 10 + math.sin(clock * 1.6 * pace + index) * .8
-                pixels.sprite(art.FLASK, x - 2, y)
+                pixels.sprite(bottle, x - 2, y)
         for index in range(3):
             lamp = math.sin(clock * (3 + 6 * working) + index * 2 + size) > 0
             pixels.dot(middle + half - 2 - index * 2, FLOOR - 11, ((255, 110, 110), (255, 214, 120), (130, 240, 160))[index], 1 if lamp else .35)
@@ -253,7 +260,7 @@ def goods_cues(count, kind):
     return cues + [(open_time(index, count), "scene_shard", .84 * scale[index % 5] * (1 if index < 5 else 1.5)) for index in range(count)]
 
 
-def _flasks(pixels, bought, t):
+def _flasks(pixels, bought, t, bottle=art.FLASK, tint=(255, 150, 170)):
     """Bought potions hop out of the tray and line up on the floor."""
     since, count = t - WORK, len(bought["pieces"])
     start = PLACES[bought["size"]][0]
@@ -263,20 +270,29 @@ def _flasks(pixels, bought, t):
             continue
         goal = 64 + (index - (count - 1) / 2) * 8
         x, y = start + (goal - start) * ease_out(part), FLOOR - 7 - math.sin(math.pi * part) * 14 + 5 * ease_in(part)
-        pixels.disc(x, y + 3, 5, (255, 150, 170), .3 * (1 - span(part, .7, 1)), soft=True)
+        pixels.disc(x, y + 3, 5, tint, .3 * (1 - span(part, .7, 1)), soft=True)
         pixels.rect(x - 2, FLOOR + 4, 4, 1, (10, 16, 24), .4 * part)
-        pixels.sprite(art.FLASK, x - 2, y, flash=1 - span(part, .5, 1))
+        pixels.sprite(bottle, x - 2, y, flash=1 - span(part, .5, 1))
 
 
 def goods_time(count, kind):
     return open_time(count - 1, count) + 1.1 if kind == "fragments" else WORK + count * DEAL * .7 + .7
 
 
+def shop_pixels(kind, look, clock):
+    """The shop without words, as the ground for a closer look."""
+    pixels, brew = _room(kind).copy(), look.get("brew")
+    _stock(pixels, kind, clock, None, art.flask(brew.tint) if brew else art.FLASK)
+    walk_hero(pixels, look, clock)
+    return pixels
+
+
 def shop_canvas(kind, look, clock, bought=None, t=0.0):
     """look is a room look. bought holds size and pieces while a purchase is shown."""
-    shop = SHOPS[kind]
+    shop, brew = SHOPS[kind], look.get("brew")
     pixels = _room(kind).copy()
-    _stock(pixels, kind, clock, None if bought is None else (bought["size"], t))
+    bottle = art.flask(brew.tint) if brew else art.FLASK
+    _stock(pixels, kind, clock, None if bought is None else (bought["size"], t), bottle)
     if look["chosen"]:
         shine(pixels, _outline(kind, look["chosen"]), clock, (220, 255, 240))
     opening = bought is not None and kind == "fragments"
@@ -295,13 +311,15 @@ def shop_canvas(kind, look, clock, bought=None, t=0.0):
         x = (index * 47 + clock * (1.4 + index % 3 * .5)) % WIDTH
         pixels.dot(x, 20 + (index * 19 + math.sin(clock * .7 + index) * 3) % 32, shop["light"], .16)
     if bought is not None and kind == "potions":
-        _flasks(pixels, bought, t)
+        _flasks(pixels, bought, t, bottle, brew.tint if brew else (255, 150, 170))
     walk_hero(pixels, look, clock)
     flying = _opening(pixels, bought, t) if opening else ()
     canvas = Canvas()
     canvas.pixels(1, 1, pixels)
-    entries = (("← →", "walk"), ("Enter", "buy" if bought is None else "buy again"), (look["back"], "back to the city"))
+    entries = (("← →", "walk"), ("Enter", "see the recipes" if look["chosen"] == "menu" else "buy" if bought is None else "buy again"), (look["back"], "back to the city"))
     room_words(canvas, look, SPOTS[kind], shop["title"], shop["tone"], clock, entries)
+    if brew:
+        caption(canvas, 33, [(f"{brew.icon} {brew.name}", mix(brew.tint, WHITE, .4), True), (f"   {brew.effect}", INK)])
     if opening:
         _goods(canvas, bought["pieces"], t, flying)
     return canvas

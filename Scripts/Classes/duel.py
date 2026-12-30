@@ -6,6 +6,7 @@ whole fight can be simulated by calling ``strike``, ``suffer`` and ``endure``.
 from dataclasses import dataclass, field
 import random
 
+from Scripts import potions
 from Scripts.awakening import edge_of
 from Scripts.Classes.companions import DIZZY_LIMIT, DRUM, LADDER, OPINION, PASSANT
 from Scripts.Classes.fight import BEAT_POWER, SPLASH, cover_of, fight_of, on_beat
@@ -272,6 +273,7 @@ class DuelState:
             damage *= 1 + BEAT_POWER / 100
         if cover_of(enemy) is not None:
             damage /= 2
+        damage *= potions.might(player)
         extra = self.exposed
         if self.kind == "warrior" and move == "attack" and self.previous not in ("", "attack"):
             extra += self.talent("attack_left")
@@ -290,7 +292,7 @@ class DuelState:
         extra = self.talent("ult_left") if move == "ult" and self.kind != "paladin" else 0
         if self.kind == "ranger" and move == "attack":
             extra = 10 + self.talent("attack_left")
-        return getattr(player, "crit_rate", 0) + extra
+        return getattr(player, "crit_rate", 0) + extra + potions.aim(player)
 
     def _blows(self, move, damage, roll):
         """Split a move into its separate blows."""

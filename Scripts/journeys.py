@@ -4,9 +4,12 @@ A journey is anything that holds more than one lone fight: an expedition, a trip
 into the Troll Caves, the orc camp or the duel at the Black Keep. The defaults
 here describe an ordinary battle. No screen code.
 """
+from Scripts.potions import POTIONS, add, owned
 
 
 class Journey:
+    # The potions that can be used here.
+    potion_kinds = tuple(POTIONS)
     # What is counted between the two health bars.
     word = "Stage"
     # How the way out of a fight is called, and the question that comes first.
@@ -28,12 +31,12 @@ class Journey:
         """What leaving the fight costs, in two short lines."""
         return "This counts as a defeat.", "You still earn partial XP for the damage you dealt."
 
-    def potions_for(self, player):
-        """How many potions can be used in this fight."""
-        return getattr(player, "healing_potions", 0)
+    def potions_for(self, player, kind="heal"):
+        """How many potions of a kind can be used in this fight."""
+        return owned(player, kind)
 
-    def use_potion(self, player):
-        player.healing_potions -= 1
+    def use_potion(self, player, kind="heal"):
+        add(player, kind, -1)
 
     def bribe_price(self):
         """What a foe would take to leave right now, or None."""

@@ -31,6 +31,7 @@ import sys
 import time
 import random
 import ctypes
+from Scripts.potions import POTIONS, validate_brews
 from Scripts.profiles import ProfileStore
 from Scripts.player_colors import (
     DEFAULT_CUSTOM_COLOR, DEFAULT_GRADIENT, LAST_COLOR_CHOICE, color_values, validate_gradient,
@@ -359,6 +360,9 @@ class PlayerData:
             "dust": 0,
             "gems": 0,
             "healing_potions": 1,
+            # The other potions, and the one the heal key drinks.
+            "brews": {},
+            "potion_choice": "heal",
             "level": 1,
             "loadouts": (None,) * LOADOUT_SLOT_COUNT,
             "money": 0,
@@ -411,6 +415,10 @@ class PlayerData:
             from Scripts.Classes.roster import CLASSES
 
             return value if isinstance(value, str) and value in CLASSES else default
+        if key == "brews":
+            return validate_brews(value)
+        if key == "potion_choice":
+            return value if isinstance(value, str) and value in POTIONS else default
         if key == "class_talents":
             from Scripts.Classes.roster import validate_talents
 

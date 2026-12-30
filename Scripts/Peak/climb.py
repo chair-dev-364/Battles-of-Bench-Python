@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import json
 import random
 
+from Scripts import potions
 from Scripts.Caves import gems as shop
 from Scripts.Caves.gems import Trophy
 from Scripts.Caves.trip import win_gold
@@ -373,11 +374,11 @@ class Climb(Journey):
     def warning(self):
         return "Falling costs half of everything you carry.", super().warning()[1]
 
-    def potions_for(self, player):
-        return min(player.healing_potions, POTIONS - self.potions)
+    def potions_for(self, player, kind="heal"):
+        return min(potions.owned(player, kind), POTIONS - self.potions)
 
-    def use_potion(self, player):
-        player.healing_potions -= 1
+    def use_potion(self, player, kind="heal"):
+        potions.add(player, kind, -1)
         self.potions += 1
         self.save()
 

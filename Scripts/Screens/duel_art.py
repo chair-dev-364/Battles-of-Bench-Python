@@ -716,8 +716,15 @@ def draw_weapon(pixels, x, y, angle, kind=None, *, alpha=1.0, glow=None, length=
 SHIELD = bake((
     ".sssss.", "sBBYBBs", "sBBYBBs", "sYYYYYs", "sBBYBBs", "sBBYBBs", ".sBYBs.", "..sss..",
 ), (("s", STEEL), ("B", (74, 118, 176)), ("Y", BRASS)))
-FLASK = bake((".cc.", ".ww.", "wrrw", "wRrw", "wrrw", ".ww."),
-             (("c", WOOD), ("w", (206, 222, 236)), ("r", (232, 84, 104)), ("R", (255, 170, 180))))
+
+
+@lru_cache(maxsize=16)
+def flask(tint):
+    """A small bottle, filled with a color."""
+    return bake((".cc.", ".ww.", "wrrw", "wRrw", "wrrw", ".ww."), (("c", WOOD), ("w", (206, 222, 236)), ("r", tint), ("R", mix(tint, (255, 255, 255), .55))))
+
+
+FLASK = flask((232, 84, 104))
 
 # ---------------------------------------------------------------- equipment
 

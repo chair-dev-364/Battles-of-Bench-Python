@@ -1,5 +1,6 @@
 import re
 
+from Scripts import potions
 from Scripts.Classes.fight import BEAT_POWER, advance, fight_of, on_beat
 from Scripts.encounters import plan_power
 
@@ -37,6 +38,7 @@ def incoming_damage(player, enemy, beat=None):
         damage *= .85
     if on_beat(enemy, enemy) if beat is None else beat:
         damage *= 1 + BEAT_POWER / 100
+    damage *= potions.shelter(player)
     boons = getattr(player, "boons", None)
     if boons:
         damage *= boons.taken(player, enemy)

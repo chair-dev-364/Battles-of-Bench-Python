@@ -7,6 +7,7 @@ from functools import lru_cache
 import math
 from textwrap import wrap
 
+from Scripts import potions
 from Scripts.Classes.duel import BEAT_GUARD, DuelState
 from Scripts.Classes.fight import fight_of, forecast, meets_beat, on_beat, title as called
 from Scripts.Classes.roster import class_of
@@ -16,8 +17,8 @@ from Scripts.journeys import journey_of
 from Scripts.Screens import battle_motion as motion
 from Scripts.Screens import duel_art as art
 from Scripts.Screens.canvas import (
-    BLUE, EDGE, FAINT, GOLD, GREEN, HEIGHT, INK, MINT, MUTED, PEACH, ROSE, VIOLET, WIDTH, Canvas, Pixels, caption, clamp, dim, draw_title,
-    ease_out, gradient_bar, high_contrast, hint, lay, mix, overshoot, readable, shorten, span, text_width,
+    BLUE, EDGE, FAINT, GOLD, GREEN, HEIGHT, INK, MINT, MUTED, PEACH, ROSE, VIOLET, WIDTH, Canvas, caption, clamp, dim, draw_title,
+    ease_out, gradient_bar, high_contrast, lay, mix, readable, shorten, span, text_width,
 )
 from Scripts.Settings.key_labels import settings_key_label
 from Scripts.player_colors import color_stops
@@ -34,7 +35,6 @@ BACK_ROW = 34
 # The way to the pause menu, above the last column of commands.
 PAUSE, PAUSE_ROWS = (112, 125), (28,)
 COMMAND_ROW, COMMAND_COLUMNS, COMMAND_WIDTH = 29, (3, 44, 85), 40
-REWARD_ROW, REWARD_HEIGHT = 8, 21
 CAMP_ROW = 24
 WHITE = (255, 255, 255)
 RED = (232, 96, 96)
@@ -303,8 +303,12 @@ def command_cards(player, enemy, keys, state, run=None):
     def name(move, icon):
         return f"{hero.icon if move == 'attack' else icon} {hero.moves[move].name}"
     armed = "Armed for your next move" + (" + Brace" if hero.key == "warrior" and state.block else "")
-    potions = journey_of(run).potions_for(player)
-    hurt = player.hp < player.total_hp
+    journey = journey_of(run)
+    potion = potions.at_hand(player, journey)
+    count = journey.potions_for(player, potion.key)
+    obstacle = potions.obstacle(player, state, potion.key, count)
+    # Where there are other potions, the card says how to get to them.
+    more = " · hold to switch" if len(journey.potion_kinds) > 1 else ""
     free = getattr(player, "duel_turn", 1) >= getattr(player, "next_free_drink", 1) or bool(state.boons and state.boons.best("snack"))
     values = {
         "attack": (name("attack", ""), damage("attack"), hero.moves["attack"].ready, PEACH, state.available("attack")),
@@ -315,9 +319,8 @@ def command_cards(player, enemy, keys, state, run=None):
                 + ("Fully charged!" if state.ultimate >= state.full else f"{state.ultimate}/{state.full} charge"), GOLD, state.available("ult")),
         "empower": (f"▲ {hero.power}", "Critical" if hero.key == "ranger" else f"+{_number(state.boost)}%", armed if state.armed
                     else f"{_pips(state.resolve, state.limit, *hero.pips)}  {state.resolve}/{state.limit} {hero.resource}", VIOLET, state.available("empower")),
-        "heal": (f"✚ Drink ×{potions}", "Free" if free else "Ends turn",
-                 "Pouch empty" if not potions else "Health full" if not hurt else "Heals you and keeps your turn" if free else "Heals, but slows you by 15%",
-                 GREEN, bool(potions and hurt)),
+        "heal": (f"{potion.icon} {potion.short} ×{count}", "Free" if free else "Ends turn",
+                 (obstacle or ("Keeps your turn" if free else "Slows you by 15%")) + more, GREEN if potion.key == "heal" else potion.tint, not obstacle),
         "guard": ("◇ Guard", f"-{BEAT_GUARD if on_beat(enemy) else 65 if getattr(enemy, 'condition', '') == 'Crosswind' else 50}%", "Softens the next hit, builds power", MINT, state.available("guard")),
     }
     for action, card in values.items():
@@ -468,6 +471,9 @@ def combat_canvas(player, enemy, settings, attack_key, player_turn, history=(), 
         chips.append((f"◇ Shield {_number(state.boons.shield)}", GREEN))
     if state.tent:
         chips.append((f"◇ Tent {_number(state.tent)}", GREEN))
+    for potion in potions.POTIONS.values():
+        if potions.active(player, potion.key):
+            chips.append((f"{potion.icon} {potion.short} · {potions.active(player, potion.key)}", potion.tint))
     if getattr(player, "potion_slow", 0):
         chips.append((f"Slowed · {player.potion_slow}", GOLD))
     logged, short = getattr(settings, "battle_log", True), getattr(settings, "battle_short_action_log", False)
@@ -580,111 +586,13 @@ def combat_frame(*args, **kwargs):
     return combat_canvas(*args, **kwargs).paint()
 
 
-# ------------------------------------------------------------------ rewards
-
-def reward_columns(count):
-    """Spread up to three cards evenly over the screen."""
-    if count >= 3:
-        return tuple((left, left + 39) for left in COMMAND_COLUMNS[:count])
-    total = count * 40 + (count - 1)
-    start = 3 + (122 - total) // 2
-    return tuple((start + index * 41, start + index * 41 + 39) for index in range(count))
-
-
-def decision_target(event, count, shop=False):
+def decision_target(event, count):
     """Return the option under the pointer, 'shop' for the camp shop, or None."""
     x, y = _point(event)
-    if shop:
-        if LIST[0] <= x <= LIST[1] and CAMP_ROW <= y < CAMP_ROW + 4 * (count + 1):
-            index = (y - CAMP_ROW) // 4
-            return "shop" if index == count else index
-        return None
-    for index, (left, right) in enumerate(reward_columns(count)):
-        if left <= x <= right and REWARD_ROW - 1 <= y <= REWARD_ROW + REWARD_HEIGHT:
-            return index
+    if LIST[0] <= x <= LIST[1] and CAMP_ROW <= y < CAMP_ROW + 4 * (count + 1):
+        index = (y - CAMP_ROW) // 4
+        return "shop" if index == count else index
     return None
-
-
-def _reward_art(pixels, kind, clock, lively, category="Weapons"):
-    width, ground = pixels.width, pixels.height - 3
-    tint = {"gold": GOLD, "rest": GREEN}.get(kind, BLUE)
-    strength = .34 if lively else .14
-    pixels.disc(width / 2, ground - 7, 17, tint, strength + .05 * math.sin(clock * 2), soft=True)
-    if kind == "gold":
-        rows = (15, 13, 11, 7, 4)
-        for level, size in enumerate(rows):
-            for coin in range(size // 2 + 1):
-                x = width / 2 - size + coin * 4 + level % 2
-                y = ground - level * 2
-                pixels.rect(x, y, 4, 2, (246, 196, 88) if (coin + level) % 2 else (228, 168, 64))
-                pixels.rect(x, y, 3, 1, (255, 232, 158))
-        for index in range(7 if lively else 3):
-            life = (clock * .7 + index * .29) % 1
-            pixels.dot(width / 2 + math.sin(index * 2.7) * 15, ground - 3 - life * 14, (255, 244, 200), math.sin(math.pi * life))
-    elif kind == "rest":
-        art.draw_fire(pixels, width / 2 - 6, ground, clock, 1.15 if lively else .9)
-        pixels.line(width / 2 - 12, ground + 1, width / 2, ground + 1, art.WOOD)
-        for dy, line in enumerate(("..cc..", "..ww..", ".wwww.", "wrrrrw", "wrRrrw", "wrrrrw", ".wwww.")):
-            for dx, mark in enumerate(line):
-                color = {"c": art.WOOD, "w": (206, 222, 236), "r": (232, 84, 104), "R": (255, 176, 186)}.get(mark)
-                if color:
-                    pixels.dot(width / 2 + 7 + dx, ground - 5 + dy, color)
-    else:
-        sprite, size, height = art.emblem(category, (122, 195, 230))
-        lift = math.sin(clock * 2) * (1.4 if lively else .4)
-        if lively:
-            for index in range(10):
-                angle = clock * .5 + index * math.tau / 10
-                for step in range(8, 19):
-                    pixels.dot(width / 2 + math.cos(angle) * step, ground - 8 + math.sin(angle) * step * .8, (190, 226, 255), .2 * (1 - step / 20))
-        pixels.sprite(sprite, width / 2 - size / 2, ground - height - 1 + lift)
-        for col in range(-6, 7):
-            pixels.dot(width / 2 + col, ground + 1, (8, 9, 14), .4)
-
-
-def rewards_canvas(title, lines, options, selected=0, message="", *, clock=0.0, appear=1.0, taken=None, category="Weapons"):
-    canvas = Canvas()
-    draw_title(canvas, 2, 3, "Rewards", GOLD, clock=clock, right=124)
-    canvas.center(6, 3, 124, "Victory rewards · take one with you", INK, True)
-    kinds = ("gold", "rest", "gear")
-    inks = (GOLD, GREEN, BLUE)
-    for index, ((name, description), (left, right)) in enumerate(zip(options, reward_columns(len(options)))):
-        rise = overshoot(span(appear, index * .16, .6 + index * .16))
-        active = index == selected
-        ink = inks[index % 3]
-        top = REWARD_ROW + round((1 - rise) * 26) - (1 if active and appear >= 1 else 0)
-        if top >= 36:
-            continue
-        gone = taken is not None and index != selected
-        fade = 1 - .85 * ease_out(taken) if gone else 1
-        pulse = .5 + .5 * math.sin(clock * 3.2)
-        edge = mix(ink, WHITE, .45 * pulse) if active else EDGE
-        if active and taken is not None:
-            edge = mix(ink, WHITE, 1 - taken)
-        bottom = min(36, top + REWARD_HEIGHT)
-        canvas.box(top, left, bottom, right, dim(edge, fade), f"[{index + 1}]", dim(ink if active else MUTED, fade))
-        pixels = Pixels(38, 22)
-        for row in range(22):
-            pixels.rows[row] = [mix((16, 18, 26), dim(ink, .3), row / 21)] * 38
-        _reward_art(pixels, kinds[index % 3], clock, active, category)
-        if fade < 1 or not active:
-            for row in pixels.rows:
-                row[:] = [color and dim(color, fade * (1 if active else .62)) for color in row]
-        canvas.pixels(top + 1, left + 1, pixels)
-        canvas.center(top + 13, left + 2, right - 2, name, dim(mix(ink, WHITE, .3) if active else mix(ink, MUTED, .5), fade), True)
-        canvas.put(top + 14, left + 9, "─" * (right - left - 17), dim(ink if active else FAINT, fade * .6))
-        for row, line in enumerate(wrap(description, right - left - 5)[:5]):
-            canvas.center(top + 15 + row, left + 2, right - 2, line, dim(INK if active else MUTED, fade))
-    if appear >= 1:
-        facts = [part for line in lines for part in wrap(line, 114)][:4]
-        if facts:
-            canvas.box(30, 3, 31 + len(facts), 124, EDGE, "Your haul", MUTED)
-            for row, line in enumerate(facts):
-                canvas.center(31 + row, 5, 122, line, INK if row == 0 else MUTED)
-        if message:
-            canvas.center(34, 3, 124, message, GOLD)
-        hint(canvas, 35, 3, 124, (("← →", "Browse"), ("Enter", "Take it"), (f"1–{len(options)}", "Choose")), GOLD)
-    return canvas
 
 
 # ------------------------------------------------------------------ camp
@@ -743,9 +651,9 @@ def camp_canvas(title, lines, options, selected=0, message="", *, clock=0.0, app
         canvas.put(27, left + 3, "♥ Health", ROSE, True)
         gradient_bar(canvas, 27, left + 14, 30, fraction, MINT if fraction > .5 else GOLD if fraction > .25 else ROSE)
         canvas.right(27, right - 3, f"{_number(player.hp)} / {_number(player.total_hp)}", INK, True)
-        potions = _plural(player.healing_potions, "potion")
+        bottles = _plural(potions.total(player), "potion")
         canvas.spans(29, left + 3, [("Carried  ", MUTED), (f"◈ {_number(run.gold)} gold", GOLD, True), ("  ·  ", EDGE),
-                                    (f"◇ {_plural(len(run.gear), 'piece')} of gear", BLUE, True), ("  ·  ", EDGE), (f"✚ {potions}", GREEN, True)], 63)
+                                    (f"◇ {_plural(len(run.gear), 'piece')} of gear", BLUE, True), ("  ·  ", EDGE), (f"✚ {bottles}", GREEN, True)], 63)
         canvas.put(31, left + 3, "Your gold and gear are only safe once you cash out.", INK)
         canvas.put(32, left + 3, "Losing, forfeiting or closing the game drops both.", MUTED)
         canvas.put(33, left + 3, "Your XP and potions are always yours.", MUTED)
@@ -792,14 +700,6 @@ def camp_canvas(title, lines, options, selected=0, message="", *, clock=0.0, app
                                          (name, ink if active else dim(ink, .75), True)], 47)
         canvas.put(row + 2, left + 2, shorten(description, 47), INK if active else MUTED)
     return canvas if appear >= 1 else canvas.fade(.2 + .8 * ease_out(appear))
-
-
-def decision_canvas(title, lines, options, selected=0, shop=False, message="", **scene):
-    return (camp_canvas if shop else rewards_canvas)(title, lines, options, selected, message, **scene)
-
-
-def decision_frame(*args, **kwargs):
-    return decision_canvas(*args, **kwargs).paint()
 
 
 # ------------------------------------------------------------------ defeat

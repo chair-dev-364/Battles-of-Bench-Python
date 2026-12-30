@@ -3,6 +3,7 @@
 A ``Fight`` holds every foe of one encounter. ``functions.enemy`` stays the foe
 that is aimed at, and ``fight_of`` finds its companions from there.
 """
+from Scripts import potions
 
 SPLASH = 60  # percent of an ultimate that reaches the foes beside its target
 BEAT_POWER = 50  # percent that a blow on the beat hits harder
@@ -153,10 +154,15 @@ def advance(gauges, speeds):
     return first, [gauge + elapsed * max(1, speed) - 100 * (index == first) for index, (gauge, speed) in enumerate(zip(gauges, speeds))]
 
 
-def speeds(player, foes, state=None):
+def _hero_speed(player, turns=0):
+    """The hero's speed now, or some of their turns later, when potions wear off."""
+    slow = .85 if getattr(player, "potion_slow", 0) > turns else 1
+    return getattr(player, "speed", 100) * slow * potions.pace(player, turns)
+
+
+def speeds(player, foes, state=None, turns=0):
     """The hero's speed, then the speed of every foe, with everything that slows them."""
-    slow = .85 if getattr(player, "potion_slow", 0) else 1
-    pace = [getattr(player, "speed", 100) * slow, *(getattr(foe, "speed", 100) * (1 - (state.marks_of(foe).dizzy if state else 0) / 100) for foe in foes)]
+    pace = [_hero_speed(player, turns), *(getattr(foe, "speed", 100) * (1 - (state.marks_of(foe).dizzy if state else 0) / 100) for foe in foes)]
     ground = getattr(getattr(foes[0], "fight", None), "ground", None) if foes else None
     return pace if ground is None else [ground.wade(speed) for speed in pace]
 
@@ -173,12 +179,13 @@ def next_turn(player, foes, state=None):
 def forecast(player, foes, state=None, count=6):
     """Who acts in the coming turns, without changing anything. None is the hero."""
     gauges = [getattr(player, "av", 0), *(getattr(foe, "av", 0) for foe in foes)]
-    pace, slow, order = speeds(player, foes, state), getattr(player, "potion_slow", 0), []
+    pace, order, turns = speeds(player, foes, state), [], 0
+    changing = getattr(player, "potion_slow", 0) or potions.active(player, "haste")
     for _ in range(count):
         first, gauges = advance(gauges, pace)
         order.append(foes[first - 1] if first else None)
-        if not first and slow:
-            slow -= 1
-            if not slow:
-                pace[0] = getattr(player, "speed", 100)
+        if not first and changing:
+            # Potions wear off by one when a turn of the hero begins.
+            turns += 1
+            pace = speeds(player, foes, state, turns)
     return order
