@@ -521,7 +521,8 @@ def settle_victory():
         record_lifetime(player, battles_won=1, battle_xp_earned=earned, battle_gold_earned=gold + extra_gold)
     journey_of(run).settled(player, share)
     player.save()
-    game.battle_reward_offer = spoils.roll(player.level, fight.total("gold_reward"), carried)
+    game.battle_reward_offer = spoils.roll(player.level, fight.total("gold_reward"), carried, rarity=getattr(game, "next_chest", None))
+    game.next_chest = None
     game.battle_reward_claimed = False
     return Victory(
         text, tier, fight.name, total_xp - health_xp, health_xp, bonus, gold, extra_gold, balance, start, carried,
@@ -1441,6 +1442,7 @@ def pick_spoil(finds, facts, place):
     from Scripts.player_colors import color_stops
 
     animated, chosen, drawn = animations_enabled(), 0, None
+    ready, opening = scene.ready(finds), scene.opening_cue(finds)
     waiting = scene.cues(finds) if animated else []
     rate = max(.1, animation_rate())
     stops, opened = color_stops(player), time.monotonic()
@@ -1456,7 +1458,7 @@ def pick_spoil(finds, facts, place):
             _cue("duel_spoils_hop", (.9, 1.0, 1.12)[index])
 
     if not animated:
-        _cue("duel_spoils")
+        _cue(opening)
     while True:
         t = (time.monotonic() - opened) * rate if animated else 99.0
         while waiting and t >= waiting[0][0]:
@@ -1473,7 +1475,7 @@ def pick_spoil(finds, facts, place):
             index = scene.spoils_target(event, len(finds))
             if event.get("event") == "wheel" and event.get("delta"):
                 browse((chosen + (-1 if event["delta"] > 0 else 1)) % len(finds))
-            elif index is not None and event.get("event") in ("move", "down") and t >= scene.READY:
+            elif index is not None and event.get("event") in ("move", "down") and t >= ready:
                 browse(index)
                 taken = _left_click(event)
             if not taken and not _left_click(event):
@@ -1487,10 +1489,12 @@ def pick_spoil(finds, facts, place):
                 taken = True
             else:
                 taken = event in ("enter", "space", " ")
-        if t < scene.READY:
+        if t < ready:
             # Nobody should take something before seeing what it is. The key only opens the chest faster.
+            if any(name == opening for _, name, _ in waiting):
+                _cue(opening)
             waiting.clear()
-            opened = time.monotonic() - scene.READY / rate
+            opened = time.monotonic() - ready / rate
             continue
         if taken:
             break
@@ -1515,11 +1519,13 @@ def pick_spoil(finds, facts, place):
         if play_frames(scene.REVEAL / rate, reveal, skip=_skip_requested) and burst:
             _cue(burst[-1][1])
             show(99.0, scene.REVEAL)
-    else:
-        show(99.0, scene.REVEAL)
-        while key(mouse=getattr(setting, "mouse_controls", False)) == "TIMEOUT":
-            pass
-    return chosen
+    # A surprise is worth a look. It stays until the player goes on.
+    finished = time.monotonic()
+    while True:
+        show(99.0, scene.REVEAL + (time.monotonic() - finished if animated else 0))
+        event = key(timeout=_stage.pace(True) if animated else None, mouse=getattr(setting, "mouse_controls", False))
+        if _left_click(event) if isinstance(event, dict) else isinstance(event, str) and event.lower() in ("enter", "return", "space", " "):
+            return chosen
 
 
 TAKE_CUES = {"gold": "duel_coins", "dust": "duel_take_dust", "gem": "duel_take_gem", "potion": "duel_pocket", "supplies": "duel_pocket",
@@ -1545,7 +1551,7 @@ def grant_spoil(find, run=None):
         potions.add(player, find.detail, find.amount)
     elif find.kind == "supplies":
         player.hp = min(player.total_hp, player.hp + round(player.total_hp * find.amount / 100))
-        potions.add(player, "heal")
+        potions.add(player, "heal", find.count)
     elif run is not None:
         run.gear.append(find.drop)
     else:
@@ -1642,5 +1648,4 @@ def return_from_adventure():
     from Scripts.functions import game
     reset_effects(name="death")
     reset_effects(name="low_health")
-    game.circle_transition_to_mainmenu = True
     game.goto = mainmenu

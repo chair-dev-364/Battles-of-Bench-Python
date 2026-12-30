@@ -2352,6 +2352,66 @@ def duel_spoils(rng):
     return m.room(rng, 1.2, .3, 3400), .13
 
 
+def duel_chest_knock(rng):
+    # Something inside a better chest knocks, and the metal answers. The game raises the pitch with every knock.
+    m = Mix(1.1).add(thump(.3, 210, 84, .018, .06), 0, 1).add(air(rng, .08, 900, .8) * swell(.08, .002, .018), 0, .4)
+    m.add(mallet(.9, D4, .3), .01, .4).add(anvil(.4, 587, rng, .4, .1), .01, .07)
+    return m.room(rng, .6, .22, 2800), .085
+
+
+def duel_chest_common(rng):
+    # An old lid, a creak and a little dust. Nothing to write home about.
+    m = Mix(1.4).add(thump(.12, 240, 130, .01, .025), 0, .6).add(thump(.35, 180, 80, .02, .07), .07, 1)
+    m.add(air(rng, .4, curve(.4, (0, 380), (.15, 900), (.4, 500)), .7) * swell(.4, .04, .1), .03, .5)
+    m.add(harp(1.0, D4, .35), .1, .3).add(harp(1.0, A4, .35), .17, .24)
+    return m.room(rng, .7, .22, 2600), .085
+
+
+def _chest_opens(rng, seconds, chord, run, power):
+    """The lid flies up, a chord fills the room, and the harp runs from one side to the other."""
+    m = Mix(seconds).add(thump(.6, 170, 56, .03, .1 + .04 * power), 0, 1)
+    m.add(air(rng, .6, curve(.6, (0, 400), (.2, 1700 + 300 * power), (.6, 700)), .7) * swell(.6, .03, .14), 0, .6)
+    m.add(choir(seconds - .7, chord, rng, .1, .4 + .16 * power), .02, .9)
+    for index, note in enumerate(run):
+        m.add(harp(1.8, note, .55), .04 + .065 * index, .34, -.6 + 1.2 * index / max(1, len(run) - 1))
+    return m
+
+
+def duel_chest_special(rng):
+    # Clear and cool, with glass on top.
+    m = _chest_opens(rng, 2.8, (D4, A4, D5), (D4, A4, B4, D5, FS5), 1)
+    m.add(ring(1.4, [(A5, .5, .3), (A5 * 2.01, .12, .16)], .004, rng), .38, .16)
+    return m.room(rng, 1.2, .3, 3500), .13
+
+
+def duel_chest_legendary(rng):
+    # Metal rings under a chord that opens twice.
+    m = _chest_opens(rng, 3.5, (D3, A3, D4, FS4), (D4, FS4, A4, D5, FS5, A5), 2)
+    m.add(anvil(1.8, D4, rng, .6, .6), .01, .3).add(choir(2.2, (A4, D5, FS5), rng, .15, .65), .42, .6)
+    m.add(mallet(1.8, D5, .6), .46, .3).add(mallet(1.8, A5, .5), .54, .18)
+    return m.room(rng, 1.6, .33, 3700), .138
+
+
+def duel_chest_divine(rng):
+    # Light comes down: a high choir, slow bells, and air that never quite lands.
+    m = _chest_opens(rng, 4.4, (D4, A4, E5, FS5), (D4, A4, D5, E5, FS5, A5, D6), 3)
+    m.add(choir(3.2, (A4, D5, A5), rng, .5, .9), .3, .55)
+    for index, note in enumerate((D5, A5, FS5, D6)):
+        m.add(ring(2.2, [(note, .6, .6), (note * 2.01, .14, .3), (note * 2.76, .06, .14)], .006, rng), .5 + .26 * index, .17, (-.5, .5, -.2, .3)[index])
+    return m.room(rng, 2.0, .36, 3900), .142
+
+
+def duel_chest_ultra(rng):
+    # The ground gives first. Then everything the other chests had, at once, and one last bell.
+    m = _chest_opens(rng, 5.4, (D3, A3, D4, FS4, A4), (D4, FS4, A4, B4, D5, FS5, A5, D6), 4)
+    m.add(thump(1.1, 110, 44, .05, .28), 0, 1).add(anvil(2.4, D3, rng, .7, .9), .01, .4)
+    for index, (at, chord) in enumerate(((.5, (D4, A4, D5)), (1.0, (A4, D5, FS5)))):
+        m.add(thump(.5, 140, 60, .025, .1), at, .55).add(choir(3.4 - index * .4, chord, rng, .12, .9), at, .7)
+    grains(rng, m, 22, .2, 1.9, lambda part: air(rng, .06, rng.uniform(1800, 3800), .4) * swell(.06, .003, .014), .2, .8)
+    m.add(ring(2.8, [(D5, .7, .8), (D5 * 2.01, .18, .4), (D5 * 2.76, .08, .2)], .006, rng), 1.45, .26)
+    return m.room(rng, 2.4, .36, 3800), .15
+
+
 def duel_spoils_land(rng):
     # Something lands on a cushion of air.
     m = Mix(1.3).add(swish(rng, .2, 500, 1700, .6), 0, .4).add(thump(.18, 260, 130, .014, .04), .1, .7)

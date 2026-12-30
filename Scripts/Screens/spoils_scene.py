@@ -4,13 +4,14 @@ import math
 from textwrap import wrap
 
 from Scripts.potions import HEAL, POTIONS
-from Scripts.spoils import TIERS
+from Scripts.spoils import CHESTS, RARE, TIERS
 from Scripts.Screens import duel_art as art
 from Scripts.Screens.armoury import SPRITES, _sprite
-from Scripts.Screens.battle_motion import burst
+from Scripts.Screens.battle_motion import burst, ring
 from Scripts.Screens.canvas import (
-    BLUE, EDGE, GOLD, GREEN, INK, MUTED, PEACH, VIOLET, WIDTH, Canvas, bake, caption, clamp, dim, draw_title, ease_both, ease_in, ease_out, hint, mix, overshoot, span,
+    BLUE, GOLD, GREEN, INK, MUTED, PEACH, VIOLET, WIDTH, Canvas, bake, caption, clamp, dim, draw_title, ease_both, ease_in, ease_out, flare, hint, mix, overshoot, span,
 )
+from Scripts.Screens.forge_scene import RARITY
 from Scripts.Screens.potion_menu import flask
 
 WHITE = (255, 255, 255)
@@ -19,12 +20,18 @@ SPOTS, HEIGHT, WIDE = (22, 63, 104), 26, 38
 PANEL, PANEL_END = 19, 22
 # The words about the chosen find stand right of the chest: top, left and right.
 WORDS = 25, 84, 123
-# Seconds: the lid opens, each find lands a little later than the one before, and then the words appear.
-LID, FLY, STEP, READY = .42, .55, .17, 1.45
+# Seconds: each find lands a little later than the one before, and the words appear a moment after the lid opens.
+FLY, STEP, WORDS_AFTER = .55, .17, 1.03
+# When the lid of each chest opens. Better ones are knocked up first, one rarity with every knock.
+LIDS, KNOCK, KNOCKS = (.3, .42, 1.0, 1.4, 1.9, 2.55), .2, .36
+OPENINGS = ("duel_chest_common", "duel_spoils", "duel_chest_special", "duel_chest_legendary", "duel_chest_divine", "duel_chest_ultra")
 # How long taking something lasts, when a sack bursts, and how long that takes.
 TAKE, BURST, REVEAL = 1.15, 1.25, 3.0
 INKS = {"gold": GOLD, "gear": BLUE, "dust": (150, 190, 255), "supplies": GREEN, "fragment": (180, 244, 190), "sack": PEACH, "gem": VIOLET}
 WOOD, DARK, BRASS = (142, 88, 56), (86, 50, 38), (236, 186, 92)
+# Planks, the gaps between them, and the metal of every chest.
+BUILT = (((118, 92, 72), (70, 54, 46), (138, 142, 152)), (WOOD, DARK, BRASS), ((58, 98, 146), (32, 54, 92), (206, 220, 234)),
+         ((112, 62, 140), (62, 32, 86), (246, 192, 92)), ((226, 216, 190), (156, 138, 108), (255, 208, 96)), ((50, 34, 50), (24, 16, 28), (255, 122, 92)))
 
 ART = {
     "gold": ("....bbb....", "...lLLLl...", "....bbb....", "...lLLLd...", "..lLLLLLd..", ".lLLgGLLLd.", ".lLLGgGLLd.", ".lLLgGgLLd.", "..dLLLLLd..", "gGg.ddd.gGg", ".ggg...ggg."),
@@ -73,8 +80,9 @@ def draw_find(pixels, spoil, x, y, *, size=1.0, alpha=1.0, flash=0.0, light=1.0)
     pixels.sprite(sprite, x - width * size / 2, y - height * size / 2, alpha=alpha, flash=flash, light=light)
 
 
-def _chest(pixels, x, feet, lid, glow, shake=0):
-    """The chest from the front. lid runs from 0 (closed) to 1 (open)."""
+def _chest(pixels, x, feet, lid, glow, shake=0, rarity=RARE, seam=0.0):
+    """The chest from the front. lid runs from 0 (closed) to 1 (open). seam is the light that leaks out before that."""
+    wood, dark, metal = BUILT[rarity]
     x = round(x + shake)
     pixels.rect(x - 15, feet, 31, 1, (6, 6, 10), .5)
     up = round(7 * clamp(lid))
@@ -82,20 +90,29 @@ def _chest(pixels, x, feet, lid, glow, shake=0):
         pixels.rect(x - 12, feet - 12 - up, 25, up + 2, mix((40, 24, 24), glow, .55))
         pixels.rect(x - 10, feet - 12, 21, 2, mix(glow, WHITE, .5))
     # The front, its planks and its bands.
-    pixels.rect(x - 13, feet - 10, 27, 10, WOOD)
+    pixels.rect(x - 13, feet - 10, 27, 10, wood)
     for row in (7, 4, 1):
-        pixels.rect(x - 13, feet - row, 27, 1, DARK)
+        pixels.rect(x - 13, feet - row, 27, 1, dark)
     for band in (-13, -6, 5, 12):
-        pixels.rect(x + band, feet - 10, 2, 10, BRASS)
-        pixels.rect(x + band + 1, feet - 10, 1, 10, dim(BRASS, .7))
+        pixels.rect(x + band, feet - 10, 2, 10, metal)
+        pixels.rect(x + band + 1, feet - 10, 1, 10, dim(metal, .7))
     top = feet - 15 - up
-    pixels.rect(x - 12, top, 25, 1, mix(WOOD, WHITE, .2))
-    pixels.rect(x - 13, top + 1, 27, 4 if up < 4 else 3, dim(WOOD, 1.1 if up < 4 else .8))
-    pixels.rect(x - 13, top + (4 if up < 4 else 3), 27, 1, BRASS)
+    pixels.rect(x - 12, top, 25, 1, mix(wood, WHITE, .2))
+    pixels.rect(x - 13, top + 1, 27, 4 if up < 4 else 3, dim(wood, 1.1 if up < 4 else .8))
+    pixels.rect(x - 13, top + (4 if up < 4 else 3), 27, 1, metal)
     for band in (-13, -6, 5, 12):
-        pixels.rect(x + band, top + 1, 2, 3, BRASS)
-    pixels.rect(x - 1, feet - 11, 3, 4, mix(BRASS, WHITE, .35))
-    pixels.dot(x, feet - 9, DARK)
+        pixels.rect(x + band, top + 1, 2, 3, metal)
+    if seam and not up:
+        pixels.rect(x - 12, feet - 11, 25, 1, mix(glow, WHITE, .4), seam)
+    pixels.rect(x - 1, feet - 11, 3, 4, mix(metal, WHITE, .35))
+    pixels.dot(x, feet - 9, dark)
+    if rarity > RARE:
+        # A stone in the lid. The best two also have horns and feet of metal.
+        pixels.rect(x - 1, top + 1, 3, 2, mix(RARITY[CHESTS[rarity].code], WHITE, .25))
+        if rarity > 3:
+            for side in (-1, 1):
+                pixels.rect(x + 14 * side, top - 2, 1, 4, metal)
+                pixels.rect(x + (13 if side > 0 else -15), feet - 2, 3, 2, metal)
 
 
 def _beam(pixels, x1, y1, x2, y2, color, strength):
@@ -123,30 +140,97 @@ def spoils_target(event, count=3):
     return next((index for index, middle in enumerate(SPOTS[:count]) if abs(x - middle) <= WIDE // 2), None)
 
 
-def _landing(index):
-    return LID + index * STEP
+def rarity_of(finds):
+    return finds[0].rarity
+
+
+def ready(finds):
+    """The second from which something can be taken."""
+    return LIDS[rarity_of(finds)] + WORDS_AFTER
+
+
+def opening_cue(finds):
+    return OPENINGS[rarity_of(finds)]
+
+
+def _knocks(rarity):
+    return [KNOCK + KNOCKS * index for index in range(rarity)] if rarity > RARE else []
+
+
+def _landing(index, lid):
+    return lid + index * STEP
 
 
 def cues(finds):
     """(second, sound, pitch) of the chest opening."""
-    result = [(0, "duel_spoils", 1.0)]
+    rarity = rarity_of(finds)
+    lid = LIDS[rarity]
+    result = [(at, "duel_chest_knock", (1, 9 / 8, 5 / 4, 3 / 2, 5 / 3)[index]) for index, at in enumerate(_knocks(rarity))]
+    # The rattle of a rare chest is part of its sound.
+    result.append((0 if rarity == RARE else lid, OPENINGS[rarity], 1.0))
     for index, spoil in enumerate(finds):
-        result.append((_landing(index) + FLY * .8, "duel_spoils_land", (1, 9 / 8, 5 / 4)[index]))
-        if spoil.tier == 2:
-            result.append((_landing(index) + FLY, "duel_spoils_rare", 1.0))
+        result.append((_landing(index, lid) + FLY * .8, "duel_spoils_land", (1, 9 / 8, 5 / 4)[index]))
+        # From a legendary chest on, the opening itself is the big chord.
+        if spoil.tier == 2 and rarity < 3:
+            result.append((_landing(index, lid) + FLY, "duel_spoils_rare", 1.0))
     return sorted(result)
 
 
-def _panel(canvas, spoil, middle, index, here, clock):
+def _choice(canvas, spoil, middle, index, here, clock):
+    """The words below a find. They rest on the scene, and arrows mark the chosen one."""
     left, right, ink = middle - WIDE // 2 + 1, middle + WIDE // 2 + 1, ink_of(spoil)
-    edge = mix(ink, WHITE, .3 + .25 * math.sin(clock * 3.2)) if here else mix(EDGE, ink, .25)
-    canvas.box(PANEL, left, PANEL_END, right, edge, back=(20, 21, 33) if here else (15, 16, 25))
-    canvas.center(PANEL + 1, left + 1, right - 1, spoil.title, mix(ink, WHITE, .35) if here else mix(ink, MUTED, .35), True)
-    grade = "★" * spoil.tier
-    if grade:
-        canvas.center(PANEL, left + 1, right - 1, f" {grade} ", mix(GOLD, WHITE, .3 if here else 0), True)
-    canvas.center(PANEL + 2, left + 1, right - 1, spoil.brief, INK if here else MUTED)
-    canvas.center(PANEL_END, left + 1, right - 1, f" [{index + 1}] ", edge if here else MUTED, here)
+    glow = mix(ink, WHITE, .4 + .2 * math.sin(clock * 3.2))
+    title = (spoil.title, mix(ink, WHITE, .35) if here else mix(ink, MUTED, .35), True)
+    caption(canvas, PANEL + 1, [("› ", glow, True), title, (" ‹", glow, True)] if here else [title], left, right)
+    caption(canvas, PANEL + 2, [(spoil.brief, INK if here else MUTED)], left, right)
+    stars = [("  " + "★" * spoil.tier, mix(GOLD, WHITE, .3 if here else 0), True)] if spoil.tier else []
+    caption(canvas, PANEL_END, [(f"[{index + 1}]", glow if here else MUTED, here), *stars], left, right)
+
+
+def _behind(pixels, rarity, tone, clock, since, strength):
+    """What a better chest does to the air behind it. since counts from the opening."""
+    if rarity < 3 or since <= 0:
+        return
+    rise = ease_out(span(since, 0, .5))
+    if rarity > 3:
+        # A column of light reaches the sky and thins out again.
+        half = 5 + 11 * rise
+        level = strength * (.16 + .4 * (1 - span(since, .1, 1.3)))
+        for x in range(round(CHEST - half), round(CHEST + half) + 1):
+            edge = 1 - abs(x - CHEST) / (half + 1)
+            for y in range(round((FEET - 14) * (1 - rise)), FEET - 14):
+                pixels.dot(x, y, mix(tone, WHITE, .45 * edge), level * edge)
+    count, reach = (10, 14, 20)[rarity - 3], (34, 44, 56)[rarity - 3] * rise
+    for ray in range(count):
+        angle = clock * .22 + ray * math.tau / count
+        shade = mix(tone, GOLD, .7) if rarity == 5 and ray % 2 else tone
+        for step in range(14, round(reach)):
+            y = FEET - 14 + math.sin(angle) * step
+            if y < FEET:
+                pixels.dot(CHEST + math.cos(angle) * step * 1.15, y, shade, strength * .34 * (1 - step / 60))
+
+
+def _around(pixels, rarity, tone, clock, since, strength):
+    """Rings, sparks and embers of the opening."""
+    if since <= 0:
+        return
+    for index in range((0, 0, 1, 1, 2, 3)[rarity]):
+        out = span(since, index * .14, .75 + index * .14)
+        if 0 < out < 1:
+            ring(pixels, CHEST, FEET - 14, 8 + (34 + 9 * rarity) * ease_out(out), mix(tone, WHITE, .5 * (1 - out)), .75 * (1 - out), .72)
+    if rarity == 0:
+        # Mostly dust.
+        burst(pixels, CHEST, FEET - 12, span(since, 0, .9), count=14, color=(172, 160, 146), end=(84, 78, 74), speed=20, gravity=16, seed=5)
+        return
+    color, end = ((255, 238, 178), (220, 130, 70)) if rarity == RARE else (mix(tone, WHITE, .6), tone)
+    burst(pixels, CHEST, FEET - 15, span(since, 0, 1.1 + .12 * (rarity - 1)), count=34 + 16 * (rarity - 1), color=color, end=end, speed=36 + 7 * (rarity - 1), gravity=34, seed=5)
+    if rarity > 3:
+        # Divine light falls like snow, and ultra-divine embers rise.
+        for spark in range(16 if rarity == 4 else 26):
+            life = (clock * (.16 + .02 * (spark % 4)) + spark * .381) % 1
+            y = 68 * (life if rarity == 4 else 1 - life)
+            x = (spark * 47.3) % 124 + 4 * math.sin(clock * 1.3 + spark)
+            pixels.dot(x, y, mix(tone, GOLD if spark % 3 else WHITE, .5), .75 * strength * math.sin(math.pi * life) * span(since, .2, 1))
 
 
 def spoils_canvas(finds, chosen, clock, t, *, place="Goblin", stops=((156, 236, 216),), facts=(), taken=None):
@@ -155,32 +239,54 @@ def spoils_canvas(finds, chosen, clock, t, *, place="Goblin", stops=((156, 236, 
     ink, spoil = ink_of(finds[chosen]), finds[chosen]
     sack = spoil.inside is not None
     closing = 0 if taken is None else ease_in(span(taken, .3, .6))
-    lid = overshoot(span(t, LID - .12, LID + .16)) * (1 - closing)
-    rattle = math.sin(t * 60) * 1.4 * span(t, 0, .25) * (1 - span(t, LID - .1, LID))
-    glow = mix((255, 226, 150), ink, .35)
+    rarity = rarity_of(finds)
+    opens, settled, knocks = LIDS[rarity], ready(finds), _knocks(rarity)
+    lid = overshoot(span(t, opens - .12, opens + .16)) * (1 - closing)
+    # Every knock shows the next rarity, until the chest is what it really is.
+    done = sum(t >= at for at in knocks)
+    look = done if knocks else rarity
+    tone = RARITY[CHESTS[look].code]
+    if knocks:
+        since = t - knocks[done - 1] if done else 9
+        rattle = math.sin(t * 60) * (1.2 + .3 * done) * (1 - span(since, 0, .22)) + math.sin(t * 74) * 1.1 * span(t, knocks[-1] + .2, opens - .05) * (t < opens)
+        seam = span(done, 0, rarity) * (.55 + .45 * (1 - span(since, 0, .3)))
+    else:
+        since, seam = 9, 0
+        rattle = math.sin(t * 60) * (1.4 if rarity else .8) * span(t, 0, .25) * (1 - span(t, opens - .1, opens))
+    glow = mix((255, 226, 150) if rarity <= RARE else mix(tone, WHITE, .3), ink, .35 if t >= settled else 0)
+    calm = 1 - .55 * span(t, opens + .9, opens + 1.7)
+    if rarity == 5:
+        # The world holds its breath before the last one.
+        hush = .6 * span(t, knocks[-1] + .1, opens - .15) * (1 - span(t, opens, opens + .5))
+        if hush:
+            for row in pixels.rows:
+                row[:] = [dim(color, 1 - hush) for color in row]
+    _behind(pixels, rarity, tone, clock, t - opens, calm * (1 - closing))
+    if since < .3:
+        pixels.disc(CHEST, FEET - 8, 17 + 3 * done, tone, flare(.6 * (1 - since / .3), .15), soft=True)
     pixels.disc(CHEST, FEET - 13, 13 + 16 * lid, glow, .5 * lid + .06 * math.sin(clock * 2.3) * lid, soft=True)
-    flash = span(t, LID - .08, LID) * (1 - span(t, LID, LID + .4))
+    flash = flare(span(t, opens - .08, opens) * (1 - span(t, opens, opens + .4)) * (.4, 1, 1, 1.1, 1.3, 1.6)[rarity], .15)
     if flash:
-        pixels.disc(CHEST, FEET - 15, 46, WHITE, .5 * flash, soft=True)
-    if t >= READY and taken is None:
+        pixels.disc(CHEST, FEET - 15, (30, 46, 46, 52, 60, 72)[rarity], WHITE, .5 * flash, soft=True)
+    if t >= settled and taken is None:
         _beam(pixels, CHEST, FEET - 14, SPOTS[chosen], HEIGHT + 6, ink, .2 + .04 * math.sin(clock * 3))
     # The hero stands beside the chest and lifts what they took.
     lift = 0 if taken is None else ease_out(span(taken, .12, .5))
     art.draw_hero(pixels, HERO, FEET, stops, clock=clock, hand=(12, 13 - round(9 * lift)))
-    _chest(pixels, CHEST, FEET, lid, glow, rattle)
-    burst(pixels, CHEST, FEET - 15, span(t, LID, LID + 1.1), count=34, color=(255, 238, 178), end=(220, 130, 70), speed=36, gravity=34, seed=5)
+    _chest(pixels, CHEST, FEET, lid, glow, rattle, look, seam)
+    _around(pixels, rarity, tone, clock, t - opens, calm * (1 - closing))
 
     for index in sorted(range(count), key=lambda one: one == chosen):
         one, x1, here = finds[index], SPOTS[index], index == chosen
-        out = span(t, _landing(index), _landing(index) + FLY)
+        out = span(t, _landing(index, opens), _landing(index, opens) + FLY)
         if out <= 0:
             continue
         part = ease_out(out)
         x, y = CHEST + (x1 - CHEST) * part, FEET - 16 + (HEIGHT - FEET + 16) * part - 7 * math.sin(math.pi * out)
         size, alpha, tone = .35 + .65 * part, 1.0, ink_of(one)
-        light = 1 if here or t < READY else .75
+        light = 1 if here or t < settled else .75
         if out >= 1:
-            y += math.sin(clock * 2.1 + index * 1.7) * 1.3 - 2 * here * span(t, READY - .2, READY)
+            y += math.sin(clock * 2.1 + index * 1.7) * 1.3 - 2 * here * span(t, settled - .2, settled)
         if taken is not None and here:
             continue
         if taken is not None:
@@ -196,7 +302,7 @@ def spoils_canvas(finds, chosen, clock, t, *, place="Goblin", stops=((156, 236, 
                     for step in range(12, 20 if here else 17):
                         pixels.dot(x + math.cos(angle) * step, y + math.sin(angle) * step * .8, mix(GOLD if one.tier == 2 else tone, WHITE, .4), .3 * (1 - step / 22))
         draw_find(pixels, one, x, y, size=size, alpha=alpha, flash=1 - span(out, .5, 1), light=light)
-        burst(pixels, x1, HEIGHT, span(t, _landing(index) + FLY * .8, _landing(index) + FLY + .5), count=16 + 14 * (one.tier == 2), color=mix(tone, WHITE, .6), end=tone, speed=20, gravity=14, seed=index + 3)
+        burst(pixels, x1, HEIGHT, span(t, _landing(index, opens) + FLY * .8, _landing(index, opens) + FLY + .5), count=16 + 14 * (one.tier == 2), color=mix(tone, WHITE, .6), end=tone, speed=20, gravity=14, seed=index + 3)
         for spark in range(5 if one.kind in ("dust", "gem") or one.tier == 2 else 0):
             life = (clock * .6 + spark * .2 + index * .13) % 1
             if out >= 1 and taken is None:
@@ -207,16 +313,16 @@ def spoils_canvas(finds, chosen, clock, t, *, place="Goblin", stops=((156, 236, 
     canvas = Canvas()
     canvas.pixels(1, 1, pixels)
     if taken is None:
-        draw_title(canvas, 2, 3, "Take one with you", GOLD, clock=clock, right=124)
-        if t >= READY:
+        if t >= opens:
+            draw_title(canvas, 2, 3, f"{CHESTS[rarity].name} chest", RARITY[CHESTS[rarity].code], clock=clock, right=124)
+        if t >= settled:
             for index, one in enumerate(finds):
-                _panel(canvas, one, SPOTS[index], index, index == chosen, clock)
+                _choice(canvas, one, SPOTS[index], index, index == chosen, clock)
             top, left, right = WORDS
-            lines = wrap(spoil.words, right - left - 3)[:6]
-            canvas.box(top, left, top + len(lines) + 2, right, mix(EDGE, ink, .5), back=(20, 21, 33))
-            canvas.put(top + 1, left + 2, " · ".join(filter(None, (spoil.title, TIERS[spoil.tier][0] if not spoil.title.startswith(TIERS[spoil.tier][0]) else ""))), mix(ink, WHITE, .35), True)
-            for row, line in enumerate(lines):
-                canvas.put(top + 2 + row, left + 2, line, INK)
+            caption(canvas, top - 1, [("Take one with you", MUTED)], left, right)
+            caption(canvas, top + 1, [(" · ".join(filter(None, (spoil.title, TIERS[spoil.tier][0] if not spoil.title.startswith(TIERS[spoil.tier][0]) else ""))), mix(ink, WHITE, .35), True)], left, right)
+            for row, line in enumerate(wrap(spoil.words, right - left - 3)[:6]):
+                caption(canvas, top + 2 + row, [(line, INK)], left, right)
             if facts:
                 caption(canvas, 34, facts, left, right)
             hint(canvas, 36, 1, WIDTH, (("← →", "look"), ("Enter", "take it"), (f"1–{count}", "take")), ink=GOLD)
@@ -228,6 +334,8 @@ def spoils_canvas(finds, chosen, clock, t, *, place="Goblin", stops=((156, 236, 
         caption(canvas, 9, [(("★" * shown.tier + " ") * bool(shown.tier) + shown.gained, mix(ink_of(shown), WHITE, .5), True)])
         if sack:
             caption(canvas, 10, [(shown.words, INK)])
+            if taken >= REVEAL:
+                hint(canvas, 36, 1, WIDTH, (("Enter", "continue"),), ink=GOLD)
     return canvas
 
 

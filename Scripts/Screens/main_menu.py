@@ -225,7 +225,7 @@ def mainmenu():
         if setting.debug_shortcuts and pressed in ("ctrl/t", "t"):
             game.goto = internal_modify
             return
-        if setting.debug_shortcuts and pressed in ("k", "ctrl/r"):
+        if setting.debug_shortcuts and pressed in ("9", "k"):
             game.goto = internal_modify_beta
             return
         # force levelup: ctrl+l

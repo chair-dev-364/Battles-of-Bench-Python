@@ -1,4 +1,5 @@
 from Scripts.functions import VERSION_LABEL, CHARACTER_MAX_LEVEL
+from Scripts.spoils import CHESTS
 from Scripts.console_input import key
 from Scripts.Screens.living import backed
 from Scripts.Screens.workshop import den
@@ -91,11 +92,12 @@ TOOL_COMMANDS = {
     "setting": ["View or change a setting.", "setting /s <name> <value> | /r <name> | /g [name]", None, 0, None],
     "bind": ["View or change a keybind.", "bind /s <action> <key> | /r <action> | /g [action]", None, 0, None],
     "profile": ["List or switch save profiles.", "profile /l | /s <1-5>", None, 0, None],
+    "chest": ["Choose the rarity of the next reward chest.", "chest <common|rare|special|legendary|divine|ultra-divine> | /r | /g", None, 0, None],
     "backup": ["Create or list manual backups.", 'backup /c ["name"] | /g', None, 0, None],
 }
 COMMANDS.update(TOOL_COMMANDS)
 COMMAND_ALIASES.update({"rename": "name", "equipment": "equip", "items": "item", "fragments": "fragment",
-                        "settings": "setting", "keybind": "bind", "keybinds": "bind", "profiles": "profile", "backups": "backup"})
+                        "settings": "setting", "keybind": "bind", "keybinds": "bind", "profiles": "profile", "chests": "chest", "backups": "backup"})
 GEAR_SLOTS = {
     "/w": ["Weapon", "Weapons", "active_weapon.txt", "item"],
     "/h": ["Helmet", "Helmets", "active_head.txt", "head"],
@@ -112,6 +114,7 @@ TOOL_FLAGS = {
     "setting": {"/s": "Change a setting.", "/r": "Restore a setting's default.", "/g": "Show editable settings."},
     "bind": {"/s": "Set a keybind.", "/r": "Restore a keybind's default.", "/g": "Show keybinds."},
     "profile": {"/l": "List the five save slots.", "/g": "List the five save slots.", "/s": "Switch to a saved profile."},
+    "chest": {"/s": "Force the next chest.", "/r": "Back to a random chest.", "/g": "Show what comes next."},
     "backup": {"/c": "Create a manual backup.", "/g": "List manual backups."},
 }
 ITEM_FIELDS = {
@@ -149,6 +152,7 @@ TOOL_EXAMPLES = {
     "setting": ["setting /g                    List editable settings and current values.", "setting /s ambient 5          Set ambient sounds to 50%.", "setting /s reduce_motion on   Enable Reduce motion.", 'setting /s profile_menu_theme "Night"', "setting /r ambient            Restore its default. Locked controls stay locked."],
     "bind": ["bind /g                 List actions and keys.", "bind /s attack space    Bind primary attack to Space.", "bind /r attack          Restore its default.", "Reserved keys and conflicts follow the same rules as Settings."],
     "profile": ["profile /l       List profiles; * marks the current one.", "profile /s 2     Switch to occupied slot 2, retaining the outgoing save.", "Player values and equipment reload immediately; the console stays open."],
+    "chest": ["chest ultra-divine   The next won battle gives this chest, once.", "chest /r             Leave it to chance again.", "It is forgotten when you close the game."],
     "backup": ['backup /c                  Create a manual backup.', 'backup /c "Before edits"   Give the backup a label.', "backup /g                  List manual backup filenames."],
 }
 
@@ -598,7 +602,7 @@ def analyze_tool_command(result, player):
         errors.append("Choose one action flag.")
     action = actions[0] if actions else "/g"
     if not actions and arguments:
-        if command in ("name", "equip", "profile") or (command in ("item", "setting", "bind") and len(arguments) >= 2):
+        if command in ("name", "equip", "profile", "chest") or (command in ("item", "setting", "bind") and len(arguments) >= 2):
             action = "/s"
     if command == "profile" and action == "/g":
         action = "/l"
@@ -647,7 +651,7 @@ def analyze_tool_command(result, player):
             wanted = 0
     elif command == "fragment" and action == "/a":
         wanted = 1
-    elif command == "profile" and action == "/s":
+    elif command in ("profile", "chest") and action == "/s":
         wanted = 1
     elif command == "backup" and action == "/c":
         wanted = len(args) if len(args) <= 1 else 1
@@ -799,6 +803,13 @@ def analyze_tool_command(result, player):
                 if target["error"]:
                     raise ValueError("That profile cannot be read: " + target["error"])
             result["prepared"] = slot
+        elif command == "chest" and action == "/s":
+            names = [chest.name.lower() for chest in CHESTS]
+            wish = args[0].lower().replace("_", "-")
+            wish = "ultra-divine" if wish == "ultra" else wish
+            if wish not in names:
+                raise ValueError("Choose " + ", ".join(names[:-1]) + " or " + names[-1] + ".")
+            result["prepared"] = names.index(wish)
         elif command == "backup" and action == "/c":
             label = args[0] if args else ""
             if len(label) > 55 or any(not char.isprintable() for char in label):
@@ -932,6 +943,12 @@ def execute_tool_command(analysis, player):
                     if profile["slot"] == store.active:
                         label = getattr(player, "name", label)
                     result["lines"].append(f"{marker} {profile['slot']}  {label}")
+            elif command == "chest":
+                # Only kept in memory, and used up by the next victory.
+                if action != "/g":
+                    api.game.next_chest = analysis["prepared"]
+                rarity = getattr(api.game, "next_chest", None)
+                result["lines"] = [f"Your next chest is {'random' if rarity is None else CHESTS[rarity].name}."]
             elif command == "backup":
                 if action == "/c":
                     path = create_backup(api.PROJECT_ROOT, name=analysis["prepared"], manual=True)
@@ -1078,6 +1095,8 @@ def tool_command_suggestions(text, cursor):
             for profile in store.previews():
                 if (profile["occupied"] and not profile["error"]) or profile["slot"] == store.active:
                     value_options[str(profile["slot"])] = profile["name"]
+    elif command == "chest" and not args and not used & {"/r", "/g"}:
+        value_options = {chest.name.lower(): "Next reward chest" for chest in CHESTS}
     elif command == "fragment" and "/a" in used and not args:
         value_options = {"1": "One random fragment", "5": "Five random fragments", "10": "Ten random fragments"}
     elif command == "name" and "/s" in used and not args:
@@ -1931,7 +1950,8 @@ def run_console_edit(command, player, history, undo_stack):
             return {"ok": False, "lines": [f"Undo failed: {error}{details}"], "exit": False, "clear": False}
         undo_stack.pop()
         return {"ok": True, "lines": ["Undid the latest edit."], "exit": False, "clear": False}
-    mutating = analysis["status"] == "valid" and (bool(analysis.get("updates")) or
+    # A chosen chest changes no file, so there is nothing to undo.
+    mutating = analysis["status"] == "valid" and analysis["command"] != "chest" and (bool(analysis.get("updates")) or
         analysis["command"] in TOOL_COMMANDS and analysis["action"] in ("/s", "/r", "/a", "/c"))
     try:
         include_backups = analysis["command"] == "backup"

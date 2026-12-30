@@ -78,7 +78,7 @@ SIMPLE_DESCRIPTIONS = {
     "import_save": "Replace all saves and settings with a .bench file. A safety copy is kept.",
 
     # Developer
-    "debug_shortcuts": "Console (K), data editor (T), test menus, and bag tools: Ctrl+D copies, Ctrl+X erases, E edits. They change your save!",
+    "debug_shortcuts": "Console (9 or K), data editor (T), test menus, and bag tools: Ctrl+D copies, Ctrl+X erases, E edits. They change your save!",
     "console_autocomplete": "Show command suggestions. Press Tab to fill one in.",
     "console_feedback_sounds": "Play a sound when a command works or fails.",
     "console_field_descriptions": "Explain what each item detail means as you type.",

@@ -1,10 +1,13 @@
 """Read-only victories, defeats, level-ups and trophies with made-up numbers."""
+import random
+
 from Scripts.achievements import ACHIEVEMENTS
 from Scripts.functions import CHARACTER_MAX_LEVEL, format_number
 from Scripts.player_colors import PALETTE
 from Scripts.Screens import award_popup, defeat_scene, levelup_scene, spoils_scene, trophy_scene, victory_scene
 from Scripts.Screens.progression import level_gains
 from Scripts.Screens.village_scene import village_canvas
+from Scripts import spoils
 from Scripts.spoils import Spoil
 from Scripts.Tools.preview import Clip
 
@@ -62,7 +65,7 @@ def _defeat():
 
 def _spoils(title, finds, chosen, take, foe):
     """The chest opens, and one of the finds is taken."""
-    pick = spoils_scene.READY + 1.6
+    pick = spoils_scene.ready(finds) + 1.6
     find = finds[chosen]
     cues = [(at, f"{name} {pitch:.3f}") for at, name, pitch in spoils_scene.cues(finds)]
     cues += [(pick, "duel_sack"), (pick + spoils_scene.BURST, "duel_sack_open")] if find.inside else []
@@ -70,6 +73,13 @@ def _spoils(title, finds, chosen, take, foe):
     end = pick + (spoils_scene.REVEAL if find.inside else spoils_scene.TAKE)
     return Clip(title, end, lambda t: spoils_scene.spoils_canvas(
         finds, chosen, t, min(t, pick), place=foe, stops=_stops(24), taken=t - pick if t > pick else None), tuple(sorted(cues)), still=.5)
+
+
+def _chest(rarity, foe):
+    """A made-up chest of one rarity. Always the same finds, so only the chest and the amounts differ."""
+    rng = random.Random(7)
+    finds = tuple(spoils.find(kind, 24, 400, False, rng, rarity, tier=tier) for kind, tier in (("dust", 0), ("gold", 1), ("gem", 0)))
+    return _spoils(f"{spoils.CHESTS[rarity].name} chest", finds, 1, "duel_coins", foe)
 
 
 def level_up(before, after):
@@ -109,6 +119,7 @@ def groups():
         level_up(24, 25),
         level_up(49, 55),
     )
+    yield "Reward chests", tuple(_chest(rarity, foe) for rarity, foe in enumerate(("Goblin", "Goblin", "Orc", "Orc", "Troll", "Dragon")))
     yield "Achievements", (
         _popup("Popup: one achievement", ACHIEVEMENTS[:1]),
         _popup("Popup: several at once", ACHIEVEMENTS[:4]),

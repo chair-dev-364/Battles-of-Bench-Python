@@ -175,6 +175,12 @@ Sounds/
 !/Sounds/duel_renewal.wav
 !/Sounds/duel_spark.wav
 !/Sounds/duel_spoils.wav
+!/Sounds/duel_chest_knock.wav
+!/Sounds/duel_chest_common.wav
+!/Sounds/duel_chest_special.wav
+!/Sounds/duel_chest_legendary.wav
+!/Sounds/duel_chest_divine.wav
+!/Sounds/duel_chest_ultra.wav
 !/Sounds/duel_spoils_land.wav
 !/Sounds/duel_spoils_rare.wav
 !/Sounds/duel_spoils_hop.wav
