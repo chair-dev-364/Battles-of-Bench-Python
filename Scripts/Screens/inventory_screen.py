@@ -371,6 +371,8 @@ def hold_for_confirmation(action, duration=None, initial_confirm=False, *,
             return None
 
     method = getattr(setting, "confirmation_method", "Hold")
+    if action == "batch":
+        method = "Hold"
     hold = method == "Hold"
     if method == "Single-tap" and initial_confirm:
         draw_progress(43, action)
@@ -398,6 +400,12 @@ def hold_for_confirmation(action, duration=None, initial_confirm=False, *,
         else:
             k = key(timeout=0.05, mouse=getattr(setting, 'mouse_controls', False), hover=True)
         now = time.monotonic()
+        if action == "delete" and k == "backspace" and getattr(d, "weapon_dialog_items", None):
+            return "batch"
+        if action == "batch" and isinstance(k, dict):
+            if k.get("event") == "down":
+                return False
+            k = "TIMEOUT"
         if isinstance(k, dict):
             event = k.get("event")
             x = k.get("x", -1)
@@ -455,7 +463,7 @@ def hold_for_confirmation(action, duration=None, initial_confirm=False, *,
             continue
 
         if lowered in ("enter", bind.confirm.lower()):
-            if repeating:
+            if repeating or action == "batch":
                 allowed_gap = 0.15
             else:
                 allowed_gap = 0.7
@@ -476,12 +484,14 @@ def hold_for_confirmation(action, duration=None, initial_confirm=False, *,
             continue
 
         if k == "TIMEOUT":
-            if repeating:
+            if repeating or action == "batch":
                 allowed_gap = 0.15
             else:
                 allowed_gap = 0.7
             if last_confirm is None or now - last_confirm <= allowed_gap:
                 continue
+        if action == "batch":
+            return False
         started = None
         last_confirm = None
         repeating = False
@@ -1120,6 +1130,8 @@ def delete_selected_item():
                 confirmed = hold_for_confirmation("delete")
             else:
                 confirmed = dialog.confirm_salvage(hold_for_confirmation)
+            if confirmed == "batch":
+                return "batch"
             if not confirmed:
                 sound("salvage_undo" if dialog is None else "forge_spare")
                 game.preserve_offset = True
@@ -1272,8 +1284,59 @@ def fragment_browser_details(item_obj):
     return details, (fields[:2], fields[2:])
 
 
+def browser_order(items, category, equipped):
+    if category == "Fragments":
+        return sorted(items, key=lambda number: str(number) not in equipped)
+    return list(items)
+
+
+def salvage_batch(dialog):
+    """Commit only the gear shown in the live forge, from highest file ID down."""
+    from Scripts import functions as game_api
+
+    items, category = dialog.items, dialog.category
+    d = game_api.d
+    ids = sorted(dialog.marked, reverse=True)
+    if not ids:
+        return False
+    rewards = [dialog.rewards[i] for i in reversed(ids)]
+    gold, dust = map(sum, zip(*rewards))
+    with backup_transaction(PROJECT_ROOT):
+        for number in ids:
+            try:
+                current = game_api.read_inventory_item(number, category)
+            except (OSError, ValueError, TypeError, OverflowError):
+                game_api.sound("error2")
+                return False
+            if (not current or int(getattr(current, "locked", 0))
+                    or game_api.inventory_item_is_protected(number, category)
+                    or vars(current) != vars(items[number])):
+                game_api.sound("error2")
+                return False
+        removed = []
+        for number in ids:
+            if not game_api.remove_inventory_item(number, category, d.length):
+                break
+            removed.append(items[number])
+            d.length -= 1
+        if not removed:
+            game_api.sound("error2")
+            return False
+        if len(removed) != len(ids):
+            gold, dust = map(sum, zip(*rewards[-len(removed):]))
+            dialog.facts.update(batch=removed, gold=gold, dust=dust)
+            d.inventory_result = f"Stopped early. Salvaged {len(removed)} items."
+        game_api.player.money += gold
+        game_api.player.dust += dust
+        record_lifetime(game_api.player, gear_salvaged=len(removed))
+        game_api.player.save()
+    dialog.shatter()
+    d.inventory_equip_blocked_until = time.monotonic() + 1
+    return True
+
+
 def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, shine_offset=0,
-                      *, equipped_ids=None, control_entries=None):
+                      *, equipped_ids=None, control_entries=None, filtered=False):
     from Scripts.functions import (
         bind, bold, effective_weapon_base, format_fragment_stat, format_number, fragment_stat_icon, game, inv_compare_value,
         item_level_display, item_stat_preview, player, required_player_level_for_item, reset, rgb,
@@ -1290,12 +1353,13 @@ def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, sh
     fragment = category == "Fragments"
     consumable = category == "Consumables"
     stat_name = "ATK" if category == "Weapons" else "DEF"
-    page = (selected - 1) // WEAPONS_PER_PAGE
+    if equipped_ids is None:
+        equipped_ids = browser_equipped_ids(category)
+    order = browser_order(items, category, equipped_ids)
+    page = order.index(selected) // WEAPONS_PER_PAGE if items else 0
     page_count = max(1, (len(items) + WEAPONS_PER_PAGE - 1) // WEAPONS_PER_PAGE)
     item_obj = items.get(selected)
     load_error = getattr(item_obj, "load_error", None)
-    if equipped_ids is None:
-        equipped_ids = browser_equipped_ids(category)
     equipped = str(selected) in equipped_ids
     if control_entries is None:
         control_entries = gear_browser_controls(category) if items else ()
@@ -1365,7 +1429,8 @@ def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, sh
         if item_obj is None:
             subtitle = ""
             stats = ()
-            print(f"\033[14;{43 - shift}H{fit_text(xf + bold + 'No fragments', 26 + shift)}", end="")
+            empty = 'No matches' if filtered else 'No fragments'
+            print(f"\033[14;{43 - shift}H{fit_text(xf + bold + empty, 26 + shift)}", end="")
         else:
             name = item_obj.name
             if visible_len(name) > 23 + shift:
@@ -1429,7 +1494,8 @@ def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, sh
         if load_error:
             details = [(26, xlred + load_error + reset)]
         elif item_obj is None:
-            details = [(26, f"{xf}Equip fragments in Bracelet, Necklace and Ring slots.{reset}")]
+            help_text = "Press F to change or clear filters." if filtered else "Equip fragments in Bracelet, Necklace and Ring slots."
+            details = [(26, xf + help_text + reset)]
         elif consumable:
             details = [
                 (26, f"{xf}✦ {bold}Effect:{unbold} Restores {percent}% of your maximum HP on the road.{reset}"),
@@ -1539,18 +1605,21 @@ def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, sh
         back = f"{xlred}{bold}[{bind.back.upper()}] ← 🏠 Back to inventory{reset}"
         print(f"\033[34;3H{edges[34]}│ {fit_text(back, 65)}{edges[34]} │{reset}", end="")
 
-        item_count = item_obj.quantity if consumable else len(items)
+        item_count = item_obj.quantity if consumable and item_obj else len(items)
         print(f"\033[5;74H{fit_text(f'{xf}{bold}{category_title} → Page {page + 1}/{page_count} (items: {format_number(item_count)})', 51)}", end="")
         if control_entries:
-            hint = f"↑ ↓ choose · {equip_hint} equips · ← → pages"
+            hint = f"↑↓ pick · {equip_hint} equip · ←→ page"
         elif consumable:
             hint = "↑ ↓ inspect · ← → pages"
         else:
             hint = ""
-        print(f"\033[6;74H{fit_text(x7 + hint, 51)}", end="")
+        print(f"\033[6;74H{fit_text(x7 + hint, 37)}", end="")
+        filter_label = "[F] Filters" + (" ✓" if filtered else "  ")
+        print(f"\033[6;112H{xlorange}{bold}{filter_label}{reset}", end="")
         for slot in range(WEAPONS_PER_PAGE):
             row = 8 + slot * 3
-            item_id = page * WEAPONS_PER_PAGE + slot + 1
+            position = page * WEAPONS_PER_PAGE + slot
+            item_id = order[position] if position < len(order) else None
             if item_id not in items:
                 for empty_row in range(row, row + 3):
                     print(f"\033[{empty_row};74H{reset}{' ' * 51}", end="")
@@ -1615,6 +1684,11 @@ def _weapons_menu():
                     name=f"Unreadable gear #{listed_item_id}", rarity="", level=0, type_raw="!", ability="",
                     load_error=f"Cannot open {category}/{filename}. The file was kept.",
                 )
+    from Scripts.Screens.inventory_filters import edit_filters, filtered_items
+
+    all_items = items
+    filters = getattr(d, "browser_filters", {}).get(category, {})
+    items = filtered_items(all_items, category, filters)
     controls = gear_browser_controls(category) if items else ()
     control_hint = " · ".join(f"{label} {action}" for label, action, _ in controls)
     can_compare = supports_comparison(category)
@@ -1635,24 +1709,47 @@ def _weapons_menu():
     if notes() is None:
         print(browser_title(category), end="", flush=True)
     equipped_ids = browser_equipped_ids(category)
+    blocked = False
+
+    def refresh_view(keep=None):
+        nonlocal items, controls, control_hint, hovered, redraw, selected, notice
+        items = filtered_items(all_items, category, filters)
+        controls = gear_browser_controls(category) if items else ()
+        control_hint = " · ".join(f"{label} {action}" for label, action, _ in controls)
+        comparing.clear()
+        hovered, redraw, notice = None, True, ""
+        selected = keep if keep in items else next(iter(browser_order(items, category, equipped_ids)), 1)
+
+    def mass_salvage():
+        from Scripts.Screens.gear_dialog import MassSalvage
+        with aside():
+            picker = MassSalvage(all_items, selected, category, equipped_ids, visible=items, filters=filters)
+            picker.run()
+        d.preserved_item_id = max(1, min(picker.selected, d.length))
+        game.goto = inventory_prep
+
     shine_started = time.monotonic()
     last_shine_frame = 0
     while True:
+        order = browser_order(items, category, equipped_ids)
+        if order and selected not in items:
+            selected = order[0]
         d.currsel = selected
-        page = (selected - 1) // WEAPONS_PER_PAGE
+        position = order.index(selected) + 1 if items else 1
+        page = (position - 1) // WEAPONS_PER_PAGE
         begin = page * WEAPONS_PER_PAGE + 1
-        end = min(d.length, begin + WEAPONS_PER_PAGE - 1)
+        end = min(len(order), begin + WEAPONS_PER_PAGE - 1)
         now = time.monotonic()
         shine_offset = (now - shine_started) * 0.36
         if redraw:
             draw_weapons_menu(items, selected, comparing, notice, hovered, shine_offset,
-                              equipped_ids=equipped_ids, control_entries=controls)
+                              equipped_ids=equipped_ids, control_entries=controls, filtered=bool(filters))
             redraw = False
             last_shine_frame = now
         animate = bool(items) and animations_enabled() and getattr(setting, "text_shine", True)
         if animate and now - last_shine_frame >= 1 / 30:
             label = weapon_card_line(items[selected], selected, True, shine_offset, equipped=str(selected) in equipped_ids)
-            row = 9 + (selected - begin) * 3
+            row = 9 + (position - begin) * 3
             with terminal_frame():
                 print(f"\033[{row};76H{label}", end="")
             last_shine_frame = now
@@ -1673,21 +1770,27 @@ def _weapons_menu():
                     target_hover = None
                 if target_hover is not None and target_hover > end:
                     target_hover = None
+                if target_hover is not None:
+                    target_hover = order[target_hover - 1]
                 if target_hover != hovered:
                     hovered = target_hover
                     redraw = True
                 continue
-            if event == "wheel" and 73 <= x < 124 and 7 <= y < 34:
+            if event == "down" and pressed.get("button") == "left" and y == 5 and 111 <= x < 124:
+                target, pressed = selected, "f"
+            elif event == "wheel" and 73 <= x < 124 and 7 <= y < 34:
                 if pressed.get('delta', 0) > 0:
                     direction = -1
                 else:
                     direction = 1
-                target = max(1, min(d.length, selected + direction))
+                target = max(1, min(len(order), position + direction))
+                target = order[target - 1] if order else selected
                 pressed = None
             elif event in ("down", "double") and pressed.get("button") == "left" and 73 <= x < 124 and 7 <= y < 34:
                 target = begin + (y - 7) // 3
                 if target > end:
                     continue
+                target = order[target - 1]
                 if event == 'double':
                     pressed = 'enter'
                 else:
@@ -1721,18 +1824,34 @@ def _weapons_menu():
         if not isinstance(pressed, str):
             continue
         pressed = pressed.lower()
+        if pressed in ("f", "/"):
+            blocked = False
+            with aside():
+                choice = edit_filters(all_items, category, filters, search=pressed == "/")
+            if choice is not filters:
+                filters = choice
+                d.browser_filters = {category: filters}
+                refresh_view()
+            redraw = True
+            if notes() is None:
+                print(browser_title(category), end="", flush=True)
+            continue
         if pressed not in (confirm_key, "esc", bind.back.lower()):
             pressed = menu_navigation_key(pressed)
         if pressed == "ctrl/x" and setting.debug_shortcuts:
             pressed = "backspace"
-        target = selected
+        if blocked and pressed == "backspace":
+            mass_salvage()
+            return
+        blocked = False
+        target = position
         if pressed == "up":
-            target = max(begin, selected - 1)
+            target = max(begin, position - 1)
         elif pressed == "down":
-            target = max(begin, min(end, selected + 1))
+            target = max(begin, min(end, position + 1))
         elif pressed == "left" and not consumable:
             target = max(1, begin - WEAPONS_PER_PAGE)
-        elif pressed == "right" and end < d.length:
+        elif pressed == "right" and end < len(order):
             target = end + 1
         elif pressed in "1234567890" and len(pressed) == 1:
             if pressed == '0':
@@ -1742,7 +1861,8 @@ def _weapons_menu():
             if slot <= WEAPONS_PER_PAGE and begin + slot - 1 <= end:
                 target = begin + slot - 1
         elif pressed in (bind.back.lower(), "esc") or (consumable and pressed == "left"):
-            if not consumable and getattr(setting, "remember_last_inventory_selection", False):
+            d.browser_filters = {}
+            if items and not consumable and getattr(setting, "remember_last_inventory_selection", False):
                 selections = dict(setting.inventory_last_selections)
                 selections[category] = selected
                 setting.inventory_last_selections = selections
@@ -1753,6 +1873,7 @@ def _weapons_menu():
         elif getattr(items[selected], "load_error", None) and pressed in (
             "enter", confirm_key, "l", "space", "u", "backspace", "ctrl/d", "ctrl/x", "e",
         ):
+            blocked = pressed == "backspace"
             sound("error2")
         elif pressed in ("enter", confirm_key):
             if time.monotonic() < getattr(d, "inventory_equip_blocked_until", 0):
@@ -1774,18 +1895,23 @@ def _weapons_menu():
                 notice = ""
                 if not equipped:
                     sound("equip_1")
+                if filters:
+                    refresh_view(selected)
             redraw = True
         elif pressed == "l":
             item_obj = load_item(selected, category)
             item_obj.locked = 0 if int(getattr(item_obj, "locked", 0)) else 1
             save_item(selected, category)
-            items[selected] = copy(item_obj)
+            all_items[selected] = copy(item_obj)
+            locked_id = selected
+            if filters:
+                refresh_view(selected)
             notice = ""
             told = notes()
             if told is None:
                 sound("lock 1")
             else:
-                told["latched"] = selected, time.monotonic()
+                told["latched"] = locked_id, time.monotonic()
                 sound("forge_lock" if item_obj.locked else "forge_unlock", channel="sfx")
             redraw = True
         elif pressed == "space" and can_compare:
@@ -1800,27 +1926,33 @@ def _weapons_menu():
             redraw = True
         elif pressed in ("u", "backspace"):
             if pressed == "backspace" and int(getattr(items[selected], "locked", 0)):
-                notice = "Unlock this item before salvaging it."
+                blocked = True
+                notice = "Locked. Press Backspace again for mass salvage."
                 sound("error2")
                 redraw = True
                 continue
             if pressed == "backspace" and inventory_item_is_protected(selected, category):
-                notice = "Unequip this item before salvaging it."
+                blocked = True
+                notice = "Equipped. Press Backspace again for mass salvage."
                 sound("error2")
                 redraw = True
                 continue
-            d.weapon_dialog_items = items
+            d.weapon_dialog_items = items.copy()
             d.weapon_dialog_scene = None if notes() is None else dict(notes(), item=items[selected])
             game.comparing = []
             game.is_comparing = False
+            batch = False
             try:
                 with aside():
                     if pressed == "u":
                         upgrade_selected_item()
                     else:
-                        delete_selected_item()
+                        batch = delete_selected_item() == "batch"
             finally:
                 d.weapon_dialog_items = d.weapon_dialog_scene = None
+            if batch:
+                mass_salvage()
+                return
             d.preserved_item_id = max(1, min(d.currsel, d.length))
             game.goto = inventory_prep
             return
@@ -1832,6 +1964,9 @@ def _weapons_menu():
         elif setting.debug_shortcuts and pressed == "e":
             from Scripts.Tools.modify import open_text_file
             open_text_file(str(PROJECT_ROOT / "Items" / category / f"item{selected}.txt"))
+        if pressed in ("l", "enter", confirm_key):
+            continue
+        target = order[target - 1] if order else selected
         if target != selected:
             sound(f"map_switch2 {.96 + .02 * ((target - 1) % WEAPONS_PER_PAGE):.2f}")
             selected = target
@@ -2456,7 +2591,7 @@ def draw_selected_item():
     if getattr(d, "weapon_dialog_items", None) is not None:
         items = d.weapon_dialog_items
         items[d.currsel] = copy(load_item(d.currsel, game.sel))
-        draw_weapons_menu(items, d.currsel)
+        draw_weapons_menu(items, d.currsel, filtered=bool(getattr(d, "browser_filters", {}).get(game.sel)))
         return
 
     print(f"\033[23;61H{reset}{x8}│                                                 │{reset}")

@@ -9,7 +9,7 @@ Originally built in Batch (yes...), now rewritten in Python so more people can a
 
 <a href="https://github.com/chair-dev-364/Battles-of-Bench-Python/archive/refs/heads/main.zip"><img src=".github/readme/button.png" width="438" alt="Get the latest release!"></a>
 
-<sub><b>v1.1</b> · Python 3.13 · macOS, Windows and Linux · <a href="https://github.com/chair-dev-364/Battles-of-Bench-Python/releases/tag/v1.1">1.1 patch notes</a> · <a href="#play">how to play</a></sub>
+<sub><b>v1.2</b> · Python 3.13 · macOS, Windows and Linux · <a href="https://github.com/chair-dev-364/Battles-of-Bench-Python/releases/tag/v1.2">1.2 patch notes</a> · <a href="#play">how to play</a></sub>
 
 </div>
 

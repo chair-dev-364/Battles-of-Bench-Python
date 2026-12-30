@@ -149,7 +149,7 @@ def duel_keys(bind):
 
 
 def pause(asking=False):
-    """The pause menu of a fight, in front of the arena. asking begins at the way out.
+    """The pause menu of a fight, in front of the arena. asking goes straight to the question before giving up.
 
     Returns "settings", "leave", or None to go on fighting.
     """
@@ -161,21 +161,22 @@ def pause(asking=False):
     journey = journey_of(getattr(game, "expedition", None))
     top = motion.TOP if getattr(setting, "battle_log", True) else motion.LOW_TOP
     ground = motion.draw_arena(player, enemy, _clock() if animations_enabled() else 0.0, top=top, state=player.duel_state)
+    red = (255, 150, 140)
+    warning = tuple((line, INK) for line in journey.warning())
     options = [cards.Card("→", (150, 240, 170), "Continue", (("Back to the fight.", INK),), "it is your turn"),
                cards.Card("⚙", (190, 220, 255), "Settings", (("Sound, keys, colors and the rest.", INK),), "the fight waits"),
-               cards.Card("⚑", (255, 150, 140), journey.way_out, tuple((line, INK) for line in journey.warning()), "the fight ends")]
+               cards.Card("⚑", red, journey.way_out, warning, "the fight ends")]
+    # The safe answer comes first, so pressing Enter twice never ends a fight.
+    answers = [cards.Card("⚔", (150, 240, 170), "Keep fighting", (("Nothing is lost yet.", INK),), "it is your turn"),
+               cards.Card("⚑", red, journey.way_out, warning, "the fight ends")]
     keys = (("← →", "look"), ("Enter", "choose"), (_esc(), "keep fighting"))
     try:
-        while True:
-            words = [[(f"{journey.question} Choose the card to confirm.", BAD, True)]] if asking else []
-            picked = pick_card("Pause", options, ground, words=words, keys=keys, first=2 if asking else 0)
-            if picked == 1:
-                return "settings"
+        if not asking:
+            picked = pick_card("Pause", options, ground, keys=keys, leads_on=(2,))
             if picked != 2:
-                return None
-            if asking:
-                return "leave"
-            asking = True
+                return "settings" if picked == 1 else None
+        picked = pick_card(f"{journey.way_out}?", answers, ground, ink=red, words=[[(journey.question, BAD, True)]], keys=keys)
+        return "leave" if picked == 1 else None
     finally:
         # The cards were drawn over everything the fight had on the screen.
         _stage.reset()

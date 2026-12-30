@@ -3,6 +3,7 @@
 Each ``*_canvas`` function draws one moment and has no side effects. The
 ``*_frame`` functions return the same picture as terminal text.
 """
+from functools import lru_cache
 import math
 from textwrap import wrap
 
@@ -15,7 +16,7 @@ from Scripts.journeys import journey_of
 from Scripts.Screens import battle_motion as motion
 from Scripts.Screens import duel_art as art
 from Scripts.Screens.canvas import (
-    BLUE, EDGE, FAINT, GOLD, GREEN, INK, MINT, MUTED, PEACH, ROSE, VIOLET, Canvas, Pixels, caption, clamp, dim, draw_title,
+    BLUE, EDGE, FAINT, GOLD, GREEN, HEIGHT, INK, MINT, MUTED, PEACH, ROSE, VIOLET, WIDTH, Canvas, Pixels, caption, clamp, dim, draw_title,
     ease_out, gradient_bar, high_contrast, hint, lay, mix, overshoot, readable, shorten, span, text_width,
 )
 from Scripts.Settings.key_labels import settings_key_label
@@ -24,6 +25,9 @@ from Scripts.player_colors import color_stops
 SCENE = (3, 71)
 LIST = (74, 124)
 OPPONENT_ROW = 7
+# Where both sides stand in the full picture behind the preparation, in pixels.
+GROUND, FEET = 40, 41
+PANE, DULL = (13, 14, 24), (84, 90, 106)
 MODE_ROW, MODE_COLUMNS, MODE_WIDTH = 29, (0, 17, 34), 17
 START_ROW = 32
 BACK_ROW = 34
@@ -64,9 +68,9 @@ def _plural(count, word):
     return f"{count} {word}" + ("" if count == 1 else "s")
 
 
-def _button(canvas, row, left, right, parts, ink, *, focused=False, enabled=True):
+def _button(canvas, row, left, right, parts, ink, *, focused=False, enabled=True, clear=True):
     edge = WHITE if focused and enabled else ink if enabled else FAINT
-    canvas.box(row, left, row + 2, right, edge)
+    canvas.box(row, left, row + 2, right, edge, clear=clear)
     if not enabled:
         parts = [(part[0], MUTED) for part in parts]
     canvas.center_spans(row + 1, left + 1, right - 1, parts)
@@ -112,10 +116,10 @@ def _versus(canvas, row, label, mine, theirs, tint, suffix=""):
     canvas.center(row, center - 5, center + 5, label, INK, True)
     left, right = round(width * mine / peak), round(width * theirs / peak)
     for index in range(width):
-        canvas.put(row, center - 7 - index, "━", mix(dim(MINT, .55), MINT, index / width) if index < left else FAINT)
-        canvas.put(row, center + 7 + index, "━", mix(dim(tint, .55), tint, index / width) if index < right else FAINT)
-    canvas.right(row, center - 8 - width, _number(mine) + suffix, MINT if mine >= theirs else MUTED, mine >= theirs)
-    canvas.put(row, center + 8 + width, _number(theirs) + suffix, tint if theirs >= mine else MUTED, theirs >= mine)
+        canvas.put(row, center - 7 - index, "━", mix(dim(MINT, .55), MINT, index / width) if index < left else DULL)
+        canvas.put(row, center + 7 + index, "━", mix(dim(tint, .55), tint, index / width) if index < right else DULL)
+    canvas.right(row, center - 8 - width, _number(mine) + suffix, MINT if mine >= theirs else SOFT, mine >= theirs)
+    canvas.put(row, center + 8 + width, _number(theirs) + suffix, tint if theirs >= mine else SOFT, theirs >= mine)
 
 
 MODE_LINES = {
@@ -125,19 +129,35 @@ MODE_LINES = {
 }
 
 
+@lru_cache(maxsize=8192)
+def _tinted(upper, lower, tone, amount):
+    return mix(mix(upper, lower, .5), tone, amount)
+
+
+def _pane(scene, top, left, bottom, right, tone=PANE, amount=.54):
+    """Darken the picture behind these cells, so words can rest on it and it still shows through.
+
+    Both halves of a cell get one color, because a letter has only one behind it.
+    """
+    first, last = max(0, left - 1), min(scene.width, right)
+    for y in range((top - 1) * 2, bottom * 2, 2):
+        upper, lower = scene.rows[y], scene.rows[y + 1]
+        upper[first:last] = lower[first:last] = [_tinted(a, b, tone, amount) for a, b in zip(upper[first:last], lower[first:last])]
+
+
 def _line_up(scene, fight, shift, clock):
     """Everyone the hero is about to meet, the leader in front."""
     foes = fight.foes
     if len(foes) == 1:
         width = art.foe(foes[0].name)[1]
-        art.draw_portrait(scene, foes[0].name, min(44 - width // 2 + 2, 65 - width) + shift, 25, clock=clock)
+        art.draw_portrait(scene, foes[0].name, min(44 - width // 2 + 2, 65 - width) + shift, FEET, clock=clock)
         return
     widths = [art.foe(foe.name)[1] for foe in foes]
     left, room = 17, 48
     step = min(widths[0] - 3, (room - widths[-1]) / (len(foes) - 1))
     for index in reversed(range(len(foes))):
         x = left + (step * index if index else 0) + (max(0, room - widths[0]) * (len(foes) - 1 - index) * .04)
-        art.draw_portrait(scene, foes[index].name, round(x) + shift, 25 - (2 if index % 2 else 0), clock=clock + index, light=1 if not index else .86)
+        art.draw_portrait(scene, foes[index].name, round(x) + shift, FEET - (2 if index % 2 else 0), clock=clock + index, light=1 if not index else .86)
 
 
 def preparation_canvas(player, enemies, difficulty, back_key, selected=0, mode="single", *,
@@ -146,80 +166,91 @@ def preparation_canvas(player, enemies, difficulty, back_key, selected=0, mode="
     fight = fight_of(chosen)
     tint = art.accent(chosen.name)
     canvas = Canvas()
-    draw_title(canvas, 2, SCENE[0], "Arena", GOLD, clock=clock, right=SCENE[1])
-
     left, right = SCENE
     red_edge = lambda row: mix(EDGE, RED, span(row, 28, 35))
-    canvas.box(6, left, 35, right, red_edge, dividers=(22, 29, 33))
-    scene = Pixels(67, 30)
     if previous is not None and change < 1:
         old, new = enemies[previous], chosen
     else:
         old, new = None, chosen
-    scene = art.backdrop(new.name, 67, 30, 24).copy()
-    art.draw_weather(scene, getattr(new, "condition", "Clear skies"), clock, 22)
-    for foe, shift in ((old, 60 * ease_out(change)), (new, 60 * (1 - ease_out(change)) if old else 60 * (1 - ease_out(appear)))):
+    scene = art.backdrop(new.name, WIDTH, HEIGHT * 2, GROUND).copy()
+    if old is not None:
+        # The next foe brings its homeland along from the right.
+        edge = round(WIDTH * (1 - ease_out(change)))
+        for row, before in zip(scene.rows, art.backdrop(old.name, WIDTH, HEIGHT * 2, GROUND).rows):
+            row[:edge] = before[:edge]
+    art.draw_weather(scene, getattr(new, "condition", "Clear skies"), clock, GROUND - 2)
+    for foe, shift in ((old, 3 + 60 * ease_out(change)), (new, 3 + (60 * (1 - ease_out(change)) if old else 60 * (1 - ease_out(appear))))):
         if foe is not None:
             _line_up(scene, fight_of(foe), shift, clock)
     breath = 1 if math.sin(clock * 2.4 + 1) > .5 else 0
-    x = 1 - 30 * (1 - ease_out(appear))
+    x = 5 - 34 * (1 - ease_out(appear))
     hero = class_of(player)
-    hand = art.draw_hero(scene, x, 25, color_stops(player), clock=clock, hand=(12, 13 + breath), kind=hero.key)
+    hand = art.draw_hero(scene, x, FEET, color_stops(player), clock=clock, hand=(12, 13 + breath), kind=hero.key)
     art.draw_weapon(scene, *hand, 74, hero.arms)
-    canvas.pixels(7, left + 1, scene)
+    _pane(scene, 22, left, 35, right)
+    slides = [LIST[0] + round((1 - ease_out(span(appear, index * .07, .5 + index * .07))) * 30) for index in range(len(enemies))]
+    for index, col in enumerate(slides):
+        row = OPPONENT_ROW + index * 3
+        _pane(scene, row, col, row + 2, LIST[1] + col - LIST[0], mix(PANE, art.accent(enemies[index].name), .16 if index == selected else 0), .52)
+    for start in MODE_COLUMNS:
+        _pane(scene, MODE_ROW, LIST[0] + start, MODE_ROW + 2, LIST[0] + start + MODE_WIDTH - 1)
+    _pane(scene, START_ROW, LIST[0], START_ROW + 2, LIST[1])
+    canvas.pixels(1, 1, scene)
+    draw_title(canvas, 2, SCENE[0], "Arena", GOLD, clock=clock, right=SCENE[1])
+    canvas.box(22, left, 35, right, red_edge, dividers=(29, 33), clear=False)
 
     canvas.put(23, left + 2, shorten(player.name, 26), MINT, True)
     canvas.right(23, right - 2, fight.name, tint, True)
-    canvas.center(23, left + 2, right - 2, f"Lv {player.level}  vs  Lv {chosen.level}", MUTED)
+    canvas.center(23, left + 2, right - 2, f"Lv {player.level}  vs  Lv {chosen.level}", SOFT)
     _versus(canvas, 24, "♥ Health", player.total_hp, fight.total("hp"), tint)
     _versus(canvas, 25, "⚔ Attack", player.total_dmg, fight.total("attack"), tint)
     _versus(canvas, 26, "◇ Defense", player.total_def, chosen.defense, tint, "%")
     _versus(canvas, 27, "➟ Speed", getattr(player, "speed", 100), getattr(chosen, "speed", 100), tint)
     level, label, color, strikes, hits = danger(player, chosen)
     canvas.center_spans(28, left + 2, right - 2, [
-        (label, color, True), (f" · you need about {_plural(strikes, 'strike')} · it needs about {_plural(hits, 'hit')}", MUTED)])
+        (label, color, True), (f" · you need about {_plural(strikes, 'strike')} · it needs about {_plural(hits, 'hit')}", SOFT)])
 
     canvas.center_spans(30, left + 2, right - 2, [
-        ("Victory  ", MUTED), (f"✦ {_number(fight.total('xp_reward'))} XP", BLUE, True), ("  ·  ", EDGE),
+        ("Victory  ", SOFT), (f"✦ {_number(fight.total('xp_reward'))} XP", BLUE, True), ("  ·  ", EDGE),
         (f"◈ {_number(fight.total('gold_reward'))} gold", GOLD, True), ("  ·  ", EDGE), ("◇ your pick of 3 rewards", VIOLET, True)])
     lines = MODE_LINES[mode]
     for index, line in enumerate(lines):
-        canvas.center(31 + index, left + 2, right - 2, line, INK if index == 0 else MUTED)
+        canvas.center(31 + index, left + 2, right - 2, line, INK if index == 0 else SOFT)
     hover_back = hovered == ("back", 0)
     canvas.spans(BACK_ROW, left + 2, [(f"[{settings_key_label(back_key)}] ", ROSE, True), ("← Back to the village", WHITE if hover_back else ROSE, True)])
 
     left, right = LIST
-    canvas.put(4, left, "Battle preparation", INK, True)
-    canvas.spans(5, left, [(f"{difficulty} difficulty", GOLD), ("  ·  ↑ ↓ choose · [E] change mode", MUTED)], 51)
+    lay(canvas, 4, left, [("Battle preparation", INK, True)])
+    lay(canvas, 5, left, [(f"{difficulty} difficulty", GOLD, True), ("  ·  ↑ ↓ choose · [E] change mode", INK)])
     for index, enemy in enumerate(enemies):
         slide = ease_out(span(appear, index * .07, .5 + index * .07))
-        col, ink = left + round((1 - slide) * 30), art.accent(enemy.name)
+        col, ink = slides[index], art.accent(enemy.name)
         row = OPPONENT_ROW + index * 3
         active, hover = index == selected, hovered == ("enemy", index)
         edge = ink if active else mix(EDGE, ink, .45) if hover else EDGE
         if col + 50 > 126:
             canvas.put(row + 1, col, f"[{index + 1}] {fight_of(enemy).name}", dim(ink, .5 * slide), limit=127 - col)
             continue
-        canvas.box(row, col, row + 2, right + col - left, edge)
+        canvas.box(row, col, row + 2, right + col - left, edge, clear=False)
         glow = .5 + .5 * math.sin(clock * 3) if active else 0
-        name_ink = mix(ink, WHITE, .3 * glow) if active else mix(ink, (90, 94, 104), .38)
-        canvas.spans(row + 1, col + 2, [(f"[{index + 1}] ", ink if active else MUTED, active), ("→ " if active else "› ", WHITE if active else EDGE),
+        name_ink = mix(ink, WHITE, .3 * glow) if active else mix(ink, SOFT, .3)
+        canvas.spans(row + 1, col + 2, [(f"[{index + 1}] ", ink if active else SOFT, active), ("→ " if active else "› ", WHITE if active else EDGE),
                                         (fight_of(enemy).name, name_ink, active)], 32)
         level, label, color, *_ = danger(player, enemy)
         canvas.spans(row + 1, col + 34, [(f"{label:>7} ", color if active else dim(color, .62)),
-                                         ("◆" * level, color if active else dim(color, .62)), ("◇" * (5 - level), FAINT)], 14)
+                                         ("◆" * level, color if active else dim(color, .62)), ("◇" * (5 - level), DULL)], 14)
 
     inks = {"single": BLUE, "group": VIOLET, "expedition": GOLD}
     for index, (name, label) in enumerate((("single", "⚔ Single"), ("group", "⚑ Group"), ("expedition", "▲ Expedition"))):
         start, ink, on = left + MODE_COLUMNS[index], inks[name], name == mode
         hover = hovered == ("mode", index)
-        canvas.box(MODE_ROW, start, MODE_ROW + 2, start + MODE_WIDTH - 1, ink if on else WHITE if hover else EDGE)
-        canvas.center(MODE_ROW + 1, start + 1, start + MODE_WIDTH - 2, label, ink if on else MUTED, on)
+        canvas.box(MODE_ROW, start, MODE_ROW + 2, start + MODE_WIDTH - 1, ink if on else WHITE if hover else EDGE, clear=False)
+        canvas.center(MODE_ROW + 1, start + 1, start + MODE_WIDTH - 2, label, ink if on else SOFT, on)
     pulse = .5 + .5 * math.sin(clock * 3.2)
     ink = inks[mode]
     label = f"Set out against the {chosen.name}" if mode == "expedition" else f"Fight the {fight.name}"
     _button(canvas, START_ROW, left, right, [("⏎ ", ink, True), (label, mix(ink, WHITE, .5 * pulse), True)], mix(dim(ink, .7), ink, pulse),
-            focused=hovered == ("start", 0))
+            focused=hovered == ("start", 0), clear=False)
     return canvas if appear >= 1 else canvas.fade(.25 + .75 * ease_out(appear))
 
 

@@ -72,11 +72,11 @@ class GearDialog:
 
     def refresh(self):
         """Redraw the gear list that stays visible on the right."""
-        from Scripts.Screens.inventory_screen import draw_weapons_menu
-
+        from Scripts.Screens.inventory_screen import browser_order, browser_equipped_ids, draw_weapons_menu
+        self.position = browser_order(self.items, self.category, browser_equipped_ids(self.category)).index(self.selected)
         output = io.StringIO()
         with redirect_stdout(output):
-            draw_weapons_menu(self.items, self.selected)
+            draw_weapons_menu(self.items, self.selected, filtered=bool(getattr(game.d, "browser_filters", {}).get(self.category)))
         self.list = read_text(output.getvalue()) if self.told is None else pictured(armoury, self.told, output.getvalue())
         self.room = None if self.told is None else armoury_walls(self.category, plain=True)
 
@@ -259,7 +259,7 @@ class GearDialog:
             return
         from Scripts.Screens.inventory_screen import WEAPONS_PER_PAGE
 
-        row = 8 + (self.selected - 1) % WEAPONS_PER_PAGE * 3
+        row = 8 + getattr(self, "position", self.selected - 1) % WEAPONS_PER_PAGE * 3
         for cells in canvas.rows[row - 1:row + 2]:
             for index in range(73, 126):
                 glyph, ink, back, bold = cells[index]
@@ -271,7 +271,7 @@ class GearDialog:
         """The salvaged card falls apart, then the cards below move up into its place."""
         from Scripts.Screens.inventory_screen import WEAPONS_PER_PAGE
 
-        row = 8 + (self.selected - 1) % WEAPONS_PER_PAGE * 3
+        row = 8 + getattr(self, "position", self.selected - 1) % WEAPONS_PER_PAGE * 3
         last = 8 + WEAPONS_PER_PAGE * 3
         gone, rise = span(t, .08, .6), round(3 * ease_both(span(t, .75, 1.15)))
         for line in range(row, row + 3):
@@ -356,7 +356,7 @@ class GearDialog:
                 continue
             return event
 
-    def confirm_salvage(self, hold_for_confirmation):
+    def confirm_salvage(self, hold_for_confirmation, batch=False):
         """Run the player's confirmation method with the gear cracking as they hold."""
         cracked = 0
 
@@ -371,13 +371,296 @@ class GearDialog:
         def hit(x, y):
             spot = scene.target({"x": x, "y": y}, "delete")
             return {"confirm": "confirm", "back": "cancel"}.get(spot)
+        if batch:
+            return hold_for_confirmation("batch", duration=2 * game.setting.confirmation_hold_duration,
+                                         initial_confirm=True, read_input=self.read, draw_progress=progress)
         return hold_for_confirmation("delete", read_input=self.read, draw_progress=progress, mouse_hit=hit)
 
     def shatter(self):
         """Break the salvaged gear. Everything is already saved when this plays."""
         self.facts["owned"] = game.player.money, game.player.dust
+        if self.facts.get("batch"):
+            self.play_batch()
+            return
         _cue("forge_shatter", random.uniform(.97, 1.03))
         if self.animated:
             self.held = self.shown_held = 1.0
             rate = max(.1, game.animation_rate())
             play_frames(scene.SALVAGE / rate, lambda part: self.stage.show(self.canvas(time.monotonic() % 3600, broken=part * scene.SALVAGE)), skip=_skip_once_released(), fps=40)
+
+
+class MassSalvage(GearDialog):
+    """Keep the same stage, forge and cabinet from picking to the final blow."""
+
+    def __init__(self, items, selected, category, equipped, *, visible=None, filters=None):
+        from Scripts.Screens.inventory_screen import browser_order, inv_type_icon
+
+        self.filters = filters or {}
+        self.order = browser_order(items if visible is None else visible, category, equipped)
+        self.equipped = equipped
+        self.marked = {}
+        self.rewards = {}
+        self.blocked = {}
+        self.icons = {}
+        for n, item in items.items():
+            if getattr(item, "load_error", None):
+                self.blocked[n] = "Unreadable"
+            elif int(getattr(item, "locked", 0)):
+                self.blocked[n] = "Locked"
+            elif str(n) in equipped and getattr(game.setting, "protect_equipped_gear", True):
+                self.blocked[n] = "Equipped"
+            if n not in self.blocked:
+                self.rewards[n] = game.item_salvage_rewards(item, category)
+            self.icons[n] = inv_type_icon(item) or "◆"
+        super().__init__(items, selected, category, told={})
+        self.action = "delete"
+        self.facts.update(category=category, number=game.format_number, back=settings_key_label(game.bind.back),
+                          confirm="Enter", gesture="Hold")
+        self.focus = None
+        self.changed = 0
+        self.pending = False
+        self.drag = None
+        self.confirming_key = "enter"
+
+    def refresh(self):
+        self.room = armoury_walls(self.category, plain=True)
+        self.facts.update(batch=[self.items[n] for n in self.marked],
+                          gold=sum(self.rewards[n][0] for n in self.marked),
+                          dust=sum(self.rewards[n][1] for n in self.marked))
+
+    def canvas(self, clock, t=None, broken=None):
+        return scene.mass_salvage_canvas(self, clock, broken)
+
+    def play_batch(self):
+        """Start each sound on its own visual beat, just as in mass upgrading."""
+        from Scripts.Screens.forge_scene import salvage_storm
+
+        large = len(self.facts["batch"]) > 5
+        strike = 1.2 if large else 0
+        duration = 3.6 if large else scene.SALVAGE
+        if not self.animated:
+            _cue("forge_chime")
+            self.wait_for_result(large, duration, self.confirming_key, time.monotonic())
+            return
+        self.held = self.shown_held = 1
+        backdrop = self.canvas(time.monotonic() % 3600) if large else None
+        cues = [(strike, "forge_strike_2" if large else "forge_tap"),
+                (strike + .04, "forge_crack"),
+                (strike + (.46 if large else .28), "forge_dust")]
+        if self.facts["gold"]:
+            cues.append((strike + (.64 if large else .48), "forge_salvage_coins"))
+        if large:
+            _cue("forge_storm")
+
+        def draw(part):
+            t = part * duration
+            while cues and cues[0][0] <= t:
+                _cue(cues.pop(0)[1])
+            if large:
+                canvas = salvage_storm(self.category, self.facts, t, backdrop)
+            else:
+                canvas = self.canvas(time.monotonic() % 3600, broken=t)
+            self.stage.show(canvas)
+
+        # Remember the skip key too. Its repeats must not dismiss the recap.
+        last_key, heard = self.confirming_key, time.monotonic()
+
+        def skip(wait):
+            nonlocal last_key, heard
+            event = key(timeout=wait, mouse=game.setting.mouse_controls)
+            if isinstance(event, dict):
+                return _clicked(event)
+            if event in (None, "TIMEOUT"):
+                return False
+            now = time.monotonic()
+            fresh = now - heard > RELEASED
+            last_key, heard = event.lower(), now
+            return fresh
+
+        play_frames(duration / max(.1, game.animation_rate()), draw, skip=skip, fps=40)
+        self.wait_for_result(large, duration, last_key, heard)
+
+    def wait_for_result(self, large, duration, last_key, heard):
+        from Scripts.Screens.forge_scene import salvage_storm
+
+        if large:
+            result = salvage_storm(self.category, self.facts, duration)
+            row, left, right = 33, 1, 126
+        else:
+            result = self.canvas(0, broken=duration)
+            row, left, right = 36, *scene.LEFT
+        result.center_spans(row, left, right, [("Press ", scene.INK), ("any key", scene.HOT, True),
+                                               (" to return", scene.INK)])
+        self.stage.show(result)
+        while True:
+            event = key(mouse=game.setting.mouse_controls)
+            if not isinstance(event, str) or event == "TIMEOUT":
+                continue
+            now = time.monotonic()
+            if event.lower() != last_key or now - heard > .18:
+                return
+            heard = now
+
+    def filter_list(self, search):
+        from Scripts.Screens.inventory_filters import edit_filters, filtered_items
+        from Scripts.Screens.inventory_screen import browser_order
+
+        choice = edit_filters(self.items, self.category, self.filters, search=search, marked=self.marked)
+        self.stage.reset()
+        self.focus = self.drag = None
+        if choice is self.filters:
+            return
+        visible = filtered_items(self.items, self.category, choice)
+        if not visible:
+            return
+        self.filters = choice
+        game.d.browser_filters = {self.category: choice}
+        self.order = browser_order(visible, self.category, self.equipped)
+        self.selected = self.order[0]
+        self.marked = dict.fromkeys(n for n in self.marked if n in visible)
+        self.refresh()
+
+    def sweep(self, slot):
+        """Apply the first card's choice to every crossed display position."""
+        previous, marking = self.drag
+        step = 1 if slot > previous else -1
+        self.drag = slot, marking
+        changed = False
+        for index in range(previous + step, slot + step, step):
+            n = self.order[index]
+            if n in self.blocked or (n in self.marked) == marking:
+                continue
+            if marking:
+                self.marked[n] = None
+            else:
+                del self.marked[n]
+            changed = True
+        if changed:
+            self.changed = time.monotonic()
+            self.refresh()
+            _cue("forge_mark" if marking else "forge_spare")
+
+    def toggle(self):
+        n = self.selected
+        if n in self.blocked:
+            _cue("error2")
+            return
+        if n in self.marked:
+            del self.marked[n]
+            _cue("forge_spare")
+        else:
+            self.marked[n] = None
+            self.changed = time.monotonic()
+            _cue("forge_mark", (1, 1.125, 1.25, 1.5)[(len(self.marked) - 1) % 4])
+        self.refresh()
+
+    def run(self):
+        from Scripts.Screens.inventory_screen import hold_for_confirmation, salvage_batch, WEAPONS_PER_PAGE
+
+        _cue("forge_unmake")
+        enter = ("enter", game.bind.confirm.lower())
+        count = len(self.order)
+        deadline = 0
+        second = None
+        while True:
+            self.draw()
+            delay = .035 if self.animated else None
+            if self.pending:
+                delay = min(delay or .7, max(.001, deadline - time.monotonic()))
+            event = key(timeout=delay, mouse=game.setting.mouse_controls, hover=True)
+            now = time.monotonic()
+            if isinstance(event, str) and event != "TIMEOUT":
+                event = event.lower()
+                self.drag = None
+            pos = self.order.index(self.selected)
+            first = pos // WEAPONS_PER_PAGE * WEAPONS_PER_PAGE
+            end = min(first + WEAPONS_PER_PAGE, count)
+            target = pos
+            if isinstance(event, dict):
+                x, y = event.get("x", -1), event.get("y", -1)
+                slot = first + (y - 7) // 3
+                on_card = 73 <= x < 124 and 7 <= y < 34 and slot < end
+                self.focus = self.order[slot] if on_card else None
+                if event.get("event") != "drag":
+                    self.drag = None
+                if event.get("event") == "drag" and event.get("button") == "left" and self.drag:
+                    if on_card and slot != self.drag[0]:
+                        self.sweep(slot)
+                        self.selected = self.order[slot]
+                    continue
+                if event.get("event") == "wheel":
+                    target = max(0, min(count - 1, pos + (-1 if event.get("delta", 0) > 0 else 1)))
+                    event = "wheel"
+                elif _clicked(event) and on_card:
+                    target, event = slot, "toggle"
+                elif _clicked(event) and 73 <= x < 124 and y == 34 and x >= 110:
+                    event = "f"
+                elif _clicked(event) and 2 <= x < 71 and y == 33:
+                    event = "esc"
+                else:
+                    event = "TIMEOUT"
+            if event in ("esc", game.bind.back.lower()):
+                _cue("forge_spare")
+                return
+            # A terminal reports repeats, not key-up. Keep the anvil unchanged
+            # while disambiguating a tap from the beginning of a hold.
+            if self.pending:
+                if event in enter and now <= deadline:
+                    if second is None:
+                        # Two separate taps can fall within the initial repeat delay.
+                        second = now
+                        deadline = now + .15
+                        continue
+                    second = None
+                    self.pending = False
+                    if self.marked:
+                        self.confirming_key = event
+                        game.d.inventory_action_mode = "batch"
+                        try:
+                            confirmed = self.confirm_salvage(hold_for_confirmation, batch=True)
+                        finally:
+                            game.d.inventory_action_mode = "inventory"
+                        if confirmed and salvage_batch(self):
+                            return
+                        self.held = 0
+                    continue
+                if event in ("TIMEOUT", None) and now < deadline:
+                    continue
+                self.pending = False
+                self.toggle()
+                if second is not None:
+                    deadline = second + .65
+                    second = None
+                    if event in ("TIMEOUT", None):
+                        self.pending = True
+                    else:
+                        self.toggle()
+            if event in ("TIMEOUT", None):
+                continue
+            if event in enter:
+                self.pending = True
+                deadline = now + .65
+                continue
+            if event in ("f", "/"):
+                self.filter_list(event == "/")
+                count = len(self.order)
+                continue
+            event = game.menu_navigation_key(event)
+            if event == "up":
+                target = max(first, pos - 1)
+            elif event == "down":
+                target = min(end - 1, pos + 1)
+            elif event == "left":
+                target = max(0, first - WEAPONS_PER_PAGE)
+            elif event == "right" and end < count:
+                target = end
+            elif event in tuple("123456789") and first + int(event) <= end:
+                target = first + int(event) - 1
+            if target != pos:
+                self.selected = self.order[target]
+                if event != "toggle":
+                    _cue("map_switch2", .96 + .02 * (target % WEAPONS_PER_PAGE))
+            if event == "toggle":
+                self.toggle()
+                if self.selected not in self.blocked:
+                    self.drag = target, self.selected in self.marked

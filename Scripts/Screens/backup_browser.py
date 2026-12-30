@@ -19,7 +19,9 @@ TAB_COL = 23
 FIRST_ROW = 12
 PAGE_SIZE = 5
 ACTION_ROW = 28
-CREATE_ROWS = (12, 15, 18)
+CREATE_ROWS = (12, 15, 18, 21, 24)
+# The setting behind each of these buttons. The first two are handled here.
+CREATE_ACTIONS = (None, None, "export_save", "import_save", "reset_settings")
 SLOT_WIDTH = 12
 LIST_WIDTH = 54
 SCROLL_COL = 126
@@ -211,19 +213,21 @@ def draw_backup_pane(tab, entries, selected, preview, focus, count, pending, mes
             actions = (
                 ("+ Create a manual backup", "Create"),
                 ("Auto backups to keep", ""),
+                ("↑ Export save", "Export"),
+                ("↓ Import save", "Import"),
                 ("↺ Reset all settings", "Reset"),
             )
             descriptions = (
                 "Save your character and gear. The archive also includes a copy of your preferences.",
                 setting_description(BACKUP_COUNT),
-                setting_description(SETTINGS_BY_ATTR["reset_settings"]),
+                *(setting_description(SETTINGS_BY_ATTR[attr]) for attr in CREATE_ACTIONS[2:]),
             )
             for index, (label, value) in enumerate(actions):
                 button(CREATE_ROWS[index], label, width=LIST_WIDTH, value=value, active=focus == index and not sidebar_focused)
             track = colored_slider_track(BACKUP_COUNT, count, accent, x8, show_span=getattr(setting, "slider_defaults", True))
             track = f"{track} {accent}{count:>2}"
             line(CREATE_ROWS[1] + 1, track, SLIDER_COL, 29)
-            title = ("Create a manual backup", "Automatic backups to keep", "Reset all settings")[focus]
+            title = ("Create a manual backup", "Automatic backups to keep", "Export save", "Import save", "Reset all settings")[focus]
             description = descriptions[focus]
         else:
             timestamp_format = "%y-%m-%d %I:%M %p" if clock_uses_12_hours() else "%y-%m-%d %H:%M"
@@ -280,7 +284,7 @@ def draw_backup_pane(tab, entries, selected, preview, focus, count, pending, mes
             line(row, col=22, width=74)
         line(32, accent + bold + ("Currently selected: Save & data" if sidebar_focused else f"Currently selected: {title}"), width=72)
         if sidebar_focused:
-            description = "Create, restore, or delete backups and recover deleted profiles."
+            description = "Create, restore, or delete backups, recover deleted profiles, and export or import your saves."
         draw_settings_description(settings_key_text(description), accent)
         if sidebar_focused:
             draw_category_entry_hint(accent)
@@ -317,9 +321,8 @@ def browse_backups():
     editing_count = None
     slider_dragging = False
     scrollbar_grab = None
-    focus = 2 if not sidebar_focused and d.settings_cursor == 2 else 0
-    if not sidebar_focused and d.settings_cursor == 3:
-        focus = 1
+    # Search counts the page's settings, with the number of backups after them.
+    focus = 0 if sidebar_focused else {2: 2, 3: 3, 4: 4, 5: 1}.get(d.settings_cursor, 0)
     pending = None
     entries = []
     files = {}
@@ -584,8 +587,12 @@ def browse_backups():
                 editing_count = setting.backup_count
                 sound("map_right")
             elif activate:
-                run_settings_action({"attr": "reset_settings"})
+                run_settings_action({"attr": CREATE_ACTIONS[focus]})
                 message = settings_editor.message
+                try:
+                    working_files = profiles._working_files()
+                except OSError:
+                    working_files = {}
         elif entries and event in ("up", "down", "pageup", "pagedown"):
             delta = {"up": -1, "down": 1, "pageup": -PAGE_SIZE, "pagedown": PAGE_SIZE}[event]
             next_selected = max(0, min(len(entries) - 1, selected + delta))

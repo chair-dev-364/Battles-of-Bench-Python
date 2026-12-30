@@ -6,7 +6,7 @@ import random
 from Scripts.Screens import duel_art as art
 from Scripts.Screens.canvas import (
     BLUE, EDGE, FAINT, GOLD, GREEN, INK, MINT, MUTED, ROSE, WIDTH, Canvas, Pixels, bake, clamp, dim, draw_letters, draw_shaded,
-    draw_title, ease_both, ease_in, ease_out, flare, hint, lettering, mix, overshoot, shorten, span, text_width,
+    draw_title, fade_title, ease_both, ease_in, ease_out, flare, hint, lettering, mix, overshoot, shorten, span, text_width,
 )
 
 LEFT, RIGHT = (3, 71), (74, 124)
@@ -600,3 +600,73 @@ def _leader(canvas, row, left, right, icon, label, value, ink, alpha):
 
 def recap_target(event):
     return LEFT[0] < event.get("x", -1) + 1 < LEFT[1] and event.get("y", -1) + 1 == 34
+
+
+def salvage_storm(category, facts, t, backdrop=None):
+    """Spiral gear into the forge, then send hot fragments into two reward streams."""
+    from Scripts.Screens.armoury import gear_sprite
+
+    gear = facts["batch"]
+    pixels = Pixels(WIDTH, 72)
+    impact = t - 1.2
+    flash = max(0, 1 - abs(impact) * 3)
+    draw_forge(pixels, CENTER, FLOOR, t, .55 + .65 * flash)
+    y = FLOOR - 12
+    if impact < 0:
+        for i, item in enumerate(gear[:18]):
+            part = ease_both(span(t, i * .023, .85 + .34 * i / min(18, len(gear))))
+            angle = i * 2.4 + part * 3.5
+            x = CENTER + math.cos(angle) * 52 * (1 - part)
+            h = y + (math.sin(angle) * 19 - 24) * (1 - part)
+            sprite, w, height = gear_sprite(item, category, BLUE if category == "Fragments" else tint_of(item))
+            pixels.sprite(sprite, x - w / 2, h - height / 2, flash=part**3, flash_color=HOT)
+    else:
+        life = span(impact, 0, 1.25)
+        sparks(pixels, CENTER, y, life, 108, 65, 75)
+        for i in range(144):
+            flight = span(impact, 0, 1 + .65 * (i % 13) / 12)
+            if flight >= 1:
+                continue
+            paid = facts["gold"] and i % 2
+            arc = math.sin(math.pi * flight)
+            offset = (-20 if paid else 20) if facts["gold"] else 0
+            x = CENTER + math.cos(i * 2.4) * 56 * arc + offset * flight
+            h = y - (12 + i % 33) * arc - 25 * flight
+            pixels.dot(x, h, mix(HOT, GOLD if paid else BLUE, flight))
+    _molten(pixels, CENTER, y, .5 + flash, t)
+    if impact < .65:
+        retreat = ease_both(span(impact, .09, .65))
+        _hammer(pixels, CENTER + 23 + 56 * retreat, y - 7, 65 + 134 * ease_both(span(t, .88, 1.2)) - 90 * retreat)
+    pixels.disc(CENTER, y, 44, HOT, flash * .8, soft=True)
+    # Open the full workshop out from the hearth, leaving the cabinet
+    # visible until the sweep of hot metal reaches it.
+    if t < .38 and backdrop is not None:
+        canvas = Canvas(backdrop)
+        radius = 106 * ease_both(t / .38)
+        for row, cells in enumerate(pixels.rows):
+            for col in range(WIDTH):
+                distance = math.hypot(col - 36, row - 28)
+                if distance > radius:
+                    cells[col] = None
+                elif radius - distance < 3:
+                    cells[col] = mix(cells[col], HOT, .65 * (1 - (radius - distance) / 3))
+    else:
+        canvas = Canvas()
+    if impact > .42:
+        from Scripts.Screens.victory_scene import _amount
+        count = ease_both(span(impact, .42, 1.65))
+        reveal = ease_out(span(impact, .42, .78))
+        fade_title(pixels, 3, 1, "Salvaged!", GOLD, reveal, right=WIDTH)
+        rewards = [(CENTER, "dust", BLUE)] if not facts["gold"] else [
+            (CENTER - 20, "gold", GOLD), (CENTER + 20, "dust", BLUE)]
+        for x, name, color in rewards:
+            value = _amount(round(facts[name] * count), facts[name], 36, facts["number"])
+            pixels.disc(x, 26, 18, color, .24 * reveal, soft=True)
+            draw_shaded(pixels, x - lettering(value)[1] // 2, 22, value, color, alpha=reveal)
+    canvas.pixels(1, 1, pixels)
+    if impact > .6:
+        canvas.center(9, 1, WIDTH, count_label(len(gear), category), INK, True)
+        for x, name, color in rewards:
+            label = "◈ Gold" if name == "gold" else "✦ Magic dust"
+            canvas.center(11, x - 17, x + 17, label, color, True)
+    return canvas

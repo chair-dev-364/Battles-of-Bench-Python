@@ -94,13 +94,21 @@ def required_level(slot, item):
 
 def filter_gear(catalog, slot, equipped, level, *, query="", eligible=False, locked=False, matching=False,
                 set_name=None, sort_stat=None, descending=None):
+    return filter_items(catalog[slot], slot, equipped, level, query=query, eligible=eligible,
+                        locked=locked, matching=matching, set_name=set_name,
+                        sort_stat=sort_stat, descending=descending)
+
+
+def filter_items(items, slot, equipped, level, *, query="", eligible=False, locked=False,
+                 matching=False, set_name=None, sort_stat=None, descending=None):
+    """Rank real inventory IDs. A mixed fragment list uses each piece's own slot."""
     query = query.strip().casefold()
     matches = {item.set_name for key, item in equipped.items() if key in api.FRAGMENT_SLOTS and item is not None}
     options = []
-    for item_id, item in catalog[slot].items():
+    for item_id, item in items.items():
         if query not in item.name.casefold():
             continue
-        if eligible and required_level(slot, item) > level:
+        if eligible and required_level(slot or item.slot, item) > level:
             continue
         if locked and not item.locked:
             continue
@@ -113,17 +121,17 @@ def filter_gear(catalog, slot, equipped, level, *, query="", eligible=False, loc
         descending = sort_stat is not None
     if sort_stat:
         def ranking(item_id):
-            item = catalog[slot][item_id]
+            item = items[item_id]
             if sort_stat == "rarity":
                 value = RARITY_RANKS.get(item.rarity, 0)
             elif sort_stat == "level":
                 value = item.level
             else:
-                value = build_stats(level, {**equipped, slot: item})[sort_stat]
+                value = build_stats(level, {**equipped, (slot or item.slot): item})[sort_stat]
             return (-value if descending else value), item_id
 
         return sorted(options, key=ranking)
-    return sorted(sorted(options), key=lambda item_id: catalog[slot][item_id].name.casefold(),
+    return sorted(sorted(options), key=lambda item_id: items[item_id].name.casefold(),
                   reverse=descending)
 
 

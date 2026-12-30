@@ -69,6 +69,9 @@ SEARCH_TERMS = {
     "clear_setup": "clear setup welcome first start intro dialogue new save again",
     "reset_daily": "reset daily day countdown countdowns timer cooldown charges covered trade goblin goods knight gem again",
     "reset_item_levels": "reset item items weapon weapons gear level levels refinement refine 1 one back",
+    "export_save": "export save bench file transfer move copy sync website browser web another computer",
+    "import_save": "import save bench file transfer move copy sync website browser web load another computer",
+    "debug_shortcuts": "developer extra shortcuts debug cheats console terminal data editor modify test testing menu duplicate item erase delete ctrl x d t k",
     "reset_settings": "reset settings default defaults factory restore preferences options keybinds start over",
 }
 

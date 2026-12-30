@@ -1,4 +1,5 @@
 """Complete Settings navigation, rendering, editing actions and search interface."""
+from Scripts import save_transfer
 from Scripts.Settings.experimental import clear_setup_file, reset_daily, reset_item_levels
 from Scripts.Settings.schema import CATEGORY_DESCRIPTIONS
 from Scripts.Settings.schema import CATEGORY_ICONS
@@ -164,8 +165,8 @@ def run_settings_action(item):
 
     settings_editor.clear()
     blank(32, 23, 35, 94)
-    if getattr(d, "settings_home", None) and item["attr"] in ("reset_daily", "reset_item_levels"):
-        # Both load or change the hero, who is in the middle of a fight.
+    if getattr(d, "settings_home", None) and item["attr"] in ("reset_daily", "reset_item_levels", "import_save"):
+        # These load or change the hero, who is in the middle of a fight.
         settings_editor.message = "Finish the fight first."
         return
     if item["attr"] == "reset_settings":
@@ -198,7 +199,30 @@ def run_settings_action(item):
             changed, unreadable = reset_item_levels()
             settings_editor.message = f"{changed} item{'' if changed == 1 else 's'} reset." + (f" {unreadable} could not be read." if unreadable else "")
             sound("map_switch3")
-    except (OSError, ValueError) as error:
+        elif item["attr"] == "export_save":
+            settings_editor.message = save_transfer.export_save()
+            sound("map_switch3")
+        elif item["attr"] == "import_save" and save_transfer.browser is not None:
+            save_transfer.browser.choose()
+            settings_editor.message = "Choose your .bench file on the page."
+        elif item["attr"] == "import_save":
+            newest = save_transfer.newest()
+            hint = f"Enter takes {newest.name}, or drop another file here." if newest else "Drop your .bench file here, or type where it is."
+            draw_box_text(f"{xf}{hint}{reset}", 32, 23, 33, 94)
+            answer = read_terminal_input(34, 23, prompt="File: ", allow_none=True, cancelable=True, empty_value="")
+            path = save_transfer.typed_path(answer) if answer and answer.strip() else newest
+            if answer is None or path is None:
+                settings_editor.message = "Import cancelled."
+                return
+            blank(32, 23, 35, 94)
+            draw_box_text(f"{xf}Replace ALL saves and settings here? Type YES if you're sure.{reset}", 32, 23, 33, 94)
+            answer = read_terminal_input(34, 23, prompt="Confirm: ", max_len=3, allow_none=True)
+            if (answer or "").strip().lower() != "yes":
+                settings_editor.message = "Import cancelled."
+                return
+            settings_editor.message = save_transfer.import_save(path)
+            sound("map_switch3")
+    except (OSError, ValueError, KeyError) as error:
         settings_editor.message = f"That did not work: {error}"
 
 

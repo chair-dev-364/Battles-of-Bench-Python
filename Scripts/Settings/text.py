@@ -73,7 +73,11 @@ SIMPLE_DESCRIPTIONS = {
     "reset_settings": "Put settings and keys back to their defaults.",
     "backup_count": "Set how many backups to keep. Lowering this can delete older ones.",
 
+    "export_save": "Put all your saves and settings into one .bench file for another computer or the website.",
+    "import_save": "Replace all saves and settings with a .bench file. A safety copy is kept.",
+
     # Developer
+    "debug_shortcuts": "Console (K), data editor (T), test menus, and bag tools: Ctrl+D copies, Ctrl+X erases, E edits. They change your save!",
     "console_autocomplete": "Show command suggestions. Press Tab to fill one in.",
     "console_feedback_sounds": "Play a sound when a command works or fails.",
     "console_field_descriptions": "Explain what each item detail means as you type.",

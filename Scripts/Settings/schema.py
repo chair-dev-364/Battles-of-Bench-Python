@@ -26,8 +26,8 @@ CATEGORY_DESCRIPTIONS = [
     "Adjust volumes, menu sounds, and other audio preferences.",
     "Make the game easier to read and use.",
     "Set gear sorting, comparison, and upgrade preferences.",
-    "Manage backups, recover deleted profiles, and reset preferences.",
-    "Customize command suggestions, help, previews, and sounds in the console.",
+    "Manage backups, move your saves to another computer, and reset preferences.",
+    "Turn on developer shortcuts, and set up the console.",
     "Try features that are still in development.",
 ]
 CATEGORY_SOUNDS = ["setting_battles", "setting_keybinds", "settings_graphics",
@@ -75,7 +75,6 @@ FIXED_SETTINGS = {
     "menu_background_decoration": True,
     "dialogue": 10,
     "spatial": False,
-    "debug_shortcuts": True,
     "battle_action_history_length": 5,
     "flipboard_animations": False,
 }

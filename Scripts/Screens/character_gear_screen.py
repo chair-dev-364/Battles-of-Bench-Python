@@ -319,6 +319,8 @@ def gear_icon(slot, item):
 
 
 def picker_sort_options(slot):
+    if slot == "Consumables":
+        return ()
     extra = ("Level", "level") if slot in api.FRAGMENT_SLOTS else ("Rarity", "rarity")
     return (*SORT_OPTIONS, extra)
 
@@ -333,6 +335,8 @@ def picker_filter_positions(slot, set_name):
     positions["order"] = (26, 85, 39)
     for index, (action, _) in enumerate(FILTER_ACTIONS):
         positions[action] = (30, 44 + index * 27, 26)
+    if slot == "Consumables":
+        positions = {"stock": positions["eligible"], **{a: positions[a] for a, _ in FILTER_ACTIONS}}
     return positions
 
 
@@ -361,9 +365,24 @@ def picker_order(filters):
     return filters["sort_stat"] is not None if order is None else order
 
 
+def change_filter(draft, filter_focus, sort_options):
+    if filter_focus == "order":
+        draft["descending"] = not picker_order(draft)
+        navigation_sound(draft["descending"])
+    elif isinstance(filter_focus, int):
+        previous = next(i for i, (_, field) in enumerate(sort_options)
+                        if field == draft["sort_stat"])
+        draft["sort_stat"] = sort_options[filter_focus][1]
+        navigation_sound(filter_focus >= previous)
+    else:
+        draft[filter_focus] = not draft[filter_focus]
+        navigation_sound(draft[filter_focus])
+
+
 def draw_picker_filters(slot, filters, set_name, ink, focused, pointer, positions):
     character_text(13, 44, f"{ink}{api.bold}Show only", 39)
-    for field, label in FILTER_TOGGLES.items():
+    toggles = {"stock": "In stock"} if slot == "Consumables" else FILTER_TOGGLES
+    for field, label in toggles.items():
         if field not in positions:
             continue
         active = field == focused
@@ -376,25 +395,26 @@ def draw_picker_filters(slot, filters, set_name, ink, focused, pointer, position
     if set_name:
         character_text(22, 46, f"{api.rgb(*SET_COLORS[set_name])}◇ {set_name} pieces only", 35)
 
-    character_text(13, 85, f"{ink}{api.bold}Sort by", 39)
-    for index, (label, field) in enumerate(picker_sort_options(slot)):
-        active = index == focused
-        selected = field == filters["sort_stat"]
-        icon = FILTER_SORT_ICONS[field]
-        mark = "✓ " if selected else "  "
-        text = f"{ink}{mark}{icon} {api.xf}{api.bold if active else ''}{label}"
-        edge = api.xf if active else ink if pointer_in(pointer, *positions[index]) else api.x7
-        draw_character_card(*positions[index], edge, fit_text(text, 15))
+    if "order" in positions:
+        character_text(13, 85, f"{ink}{api.bold}Sort by", 39)
+        for index, (label, field) in enumerate(picker_sort_options(slot)):
+            active = index == focused
+            selected = field == filters["sort_stat"]
+            icon = FILTER_SORT_ICONS[field]
+            mark = "✓ " if selected else "  "
+            text = f"{ink}{mark}{icon} {api.xf}{api.bold if active else ''}{label}"
+            edge = api.xf if active else ink if pointer_in(pointer, *positions[index]) else api.x7
+            draw_character_card(*positions[index], edge, fit_text(text, 15))
 
-    field = filters["sort_stat"]
-    first, last = {"rarity": ("Common first", "Divine first"), None: ("A–Z", "Z–A")}.get(
-        field, ("Lowest first", "Highest first"))
-    order = last if picker_order(filters) else first
-    active = focused == "order"
-    mark = f"{ink}› " if active else "  "
-    edge = api.xf if active else ink if pointer_in(pointer, *positions["order"]) else api.x7
-    draw_character_card(*positions["order"], edge,
-                        fit_text(f"{mark}{ink}{api.bold}Order:{api.reset} {api.xf}{order} ↕", 35))
+        field = filters["sort_stat"]
+        first, last = {"rarity": ("Common first", "Divine first"), None: ("A–Z", "Z–A")}.get(
+            field, ("Lowest first", "Highest first"))
+        order = last if picker_order(filters) else first
+        active = focused == "order"
+        mark = f"{ink}› " if active else "  "
+        edge = api.xf if active else ink if pointer_in(pointer, *positions["order"]) else api.x7
+        draw_character_card(*positions["order"], edge,
+                            fit_text(f"{mark}{ink}{api.bold}Order:{api.reset} {api.xf}{order} ↕", 35))
     for action, label in FILTER_ACTIONS:
         mark = "› " if action == focused else "  "
         row, col, width = positions[action]
@@ -620,17 +640,7 @@ def gear_picker(slot, set_name=None):
                     tab = 0
                     api.sound("map_left")
                 else:
-                    if filter_focus == "order":
-                        draft["descending"] = not picker_order(draft)
-                        navigation_sound(draft["descending"])
-                    elif isinstance(filter_focus, int):
-                        previous = next(i for i, (_, field) in enumerate(sort_options)
-                                        if field == draft["sort_stat"])
-                        draft["sort_stat"] = sort_options[filter_focus][1]
-                        navigation_sound(filter_focus >= previous)
-                    else:
-                        draft[filter_focus] = not draft[filter_focus]
-                        navigation_sound(draft[filter_focus])
+                    change_filter(draft, filter_focus, sort_options)
             elif move in ("left", "right", "up", "down"):
                 target = move_filter_focus(filter_positions, filter_focus, move)
                 if target != filter_focus:

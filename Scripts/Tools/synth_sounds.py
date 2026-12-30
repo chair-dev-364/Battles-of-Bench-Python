@@ -824,6 +824,61 @@ def forge_spare(rng):
     return m.room(rng, .7, .22, 2400), .06
 
 
+def forge_storm(rng):
+    """The mass-upgrade hearth, drawn in to a single blow at 1.2 seconds."""
+    m = Mix(2.1)
+    breath = curve(1.24, (0, 0), (.36, .44), (1.1, 1), (1.24, 0))
+    m.add(air(rng, 1.24, curve(1.24, (0, 280), (1.12, 2100)), .5) * breath, 0, .38)
+    m.add(air(rng, 1.24, curve(1.24, (0, 95), (1.12, 205)), .6) * breath, 0, .74)
+    m.add(choir(1.7, (D3, A3, D4, E4), rng, 1.02, .16), 0, .85)
+    # Plucks spiral inward with the gear. Leave the hammer room to land.
+    for i, note in enumerate((D4, A4, E4, B4, FS4, D5, A4, E5, B4, FS5, A5)):
+        part = i / 10
+        pan = np.sin(i * 1.9) * .78 * (1 - part)
+        m.add(harp(.96, note, .29), .06 + .96 * part ** .85, .17 + .09 * part, pan)
+    return m.room(rng, 1, .29, 3900), .112
+
+
+def forge_dust(rng):
+    """Magic dust from the refinement shrine, gathering into the reward counter."""
+    m = Mix(3.1)
+    breath = curve(1.18, (0, 0), (.4, .45), (.92, 1), (1.18, 0))
+    m.add(air(rng, 1.18, curve(1.18, (0, 490), (.94, 2900), (1.18, 1350)), .45) * breath, 0, .19)
+    m.add(choir(1.45, (D3, A3, D4), rng, .92, .17), 0, .5)
+    scale = (D4, E4, FS4, A4, B4, D5, E5, FS5, A5, B5, D6)
+    for i in range(17):
+        part = (i + rng.uniform(.1, .9)) / 17
+        note = scale[int(8 * part) + int(rng.integers(3))]
+        pan = (-1 if i % 2 else 1) * (1 - part) * .8
+        m.add(mallet(.56, note, .14), .03 + .94 * part ** .8, .13 + .065 * part, pan)
+    # A soft glass centre, with the same warm plucks as the single salvage.
+    m.add(ring(1.8, [(D5, .56, .42), (D5 * 2.01, .2, .23), (D5 * 2.76, .08, .1)], .004, rng), .98, .36)
+    m.add(choir(2, (D4, FS4, A4), rng, .08, .42), .96, .48)
+    for i, note in enumerate((D4, FS4, A4, D5)):
+        m.add(harp(1.8, note, .5), .97 + .065 * i, .29, -.36 + .24 * i)
+    return m.room(rng, 1.35, .32, 4100), .104
+
+
+def forge_salvage_coins(rng):
+    # A small pour on the gold side, leaving the dust chime in the centre.
+    m = Mix(1.35)
+
+    def coin():
+        note = rng.choice((A5, B5, D6)) * 2
+        return ring(.32, [(note, .32, .052), (note * 1.48, .13, .036)], .002, rng)
+    for i in range(9):
+        m.add(coin(), i * .065 + rng.uniform(0, .035), rng.uniform(.22, .43), rng.uniform(-.6, -.15))
+    m.add(mallet(.8, A4, .18), .56, .28, -.32)
+    return m.room(rng, .64, .19, 3200), .044
+
+
+def forge_mark(rng):
+    """A piece joins the others above the fire."""
+    m = Mix(.85).add(mallet(.74, D4, .18), 0, .52).add(harp(.75, A4, .21), .025, .32, .16)
+    m.add(air(rng, .055, 1250, .7) * swell(.055, .002, .012), 0, .4)
+    return m.room(rng, .56, .18, 2800), .057
+
+
 def forge_shatter(rng):
     m = Mix(2.7).add(_hit(rng, 1.3, .9).data, 0, .9).add(anvil(1.4, A3, rng, .8, .5), .004, .3)
     shard = lambda part: ring(.4, [(f * rng.uniform(1500, 2900), .4 / n, .09 / n) for n, f in enumerate((1, 1.47, 2.31), 1)], .001, rng)

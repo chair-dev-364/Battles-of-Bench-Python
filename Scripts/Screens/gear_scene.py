@@ -2,6 +2,7 @@
 from functools import lru_cache
 import math
 import random
+import time
 from textwrap import wrap
 
 from Scripts.Screens.armoury import gear_sprite
@@ -11,7 +12,7 @@ from Scripts.Screens.canvas import (
     draw_shaded, ease_both, ease_in, ease_out, flare, lettering, mix, overshoot, shorten, span,
 )
 from Scripts.Screens.forge_scene import (draw_frame,
-    ACTION_ROW, BACK_ROW, EMBER, HOT, LEFT, LESS, MORE, RED, STEP_ROW, TRACK, WHITE, WORDS, _hammer, draw_forge, sparks,
+    ACTION_ROW, BACK_ROW, RARITY, EMBER, HOT, LEFT, LESS, MORE, RED, STEP_ROW, TRACK, WHITE, WORDS, _hammer, draw_forge, sparks,
 )
 from Scripts.Screens.victory_scene import _amount
 
@@ -346,7 +347,19 @@ def _cracks(sprite, width, height):
     return tuple((x, y) for _, x, y in sorted(points))
 
 
-def salvage_scene(category, tint, clock, held, t=None, item=None):
+def bundle(items, category, tint):
+    """Give each piece a socket, shrinking the spacing for a full page."""
+    stride = min(12, 63 // len(items))
+    points = []
+    for i, item in enumerate(items):
+        sprite, w, h = gear_sprite(item, category, BLUE if category == "Fragments" else RARITY.get(item.rarity, tint))
+        scale = min(1, (stride - 2) / w, 14 / h)
+        for x, y, color in sprite:
+            points.append((stride * i + stride // 2 + round((x - w / 2) * scale), 7 + round((y - h / 2) * scale), color))
+    return tuple(points), stride * len(items), 14
+
+
+def salvage_scene(category, tint, clock, held, t=None, item=None, batch=None):
     """held runs from 0 to 1 while the player confirms. t starts the break."""
     scene = Pixels(*SCENE)
     broken = t is not None
@@ -359,7 +372,7 @@ def salvage_scene(category, tint, clock, held, t=None, item=None):
         return scene
     lift = HOVER + 2 + math.sin(clock * 1.8) * 1.2 * (1 - held)
     shiver = held ** 1.5 * 1.3
-    sprite, width, height = gear_sprite(item, category, tint)
+    sprite, width, height = bundle(batch, category, tint) if batch else gear_sprite(item, category, tint)
     left = MIDDLE - width / 2 + math.sin(clock * 71) * shiver
     top = lift - height / 2 + math.cos(clock * 57) * shiver * .5
     scene.disc(MIDDLE, lift, 12 + 3 * held, mix(ROSE, EMBER, held), .2 + .45 * held, soft=True)
@@ -374,10 +387,10 @@ def salvage_scene(category, tint, clock, held, t=None, item=None):
     return scene
 
 
-def treasure(category, tint, t, gold, item=None):
+def treasure(category, tint, t, gold, item=None, batch=None):
     """Full-screen shards. They burst apart, then fly into the counters as coins and dust."""
     pixels = Pixels(WIDTH, HEIGHT * 2)
-    sprite, width, height = gear_sprite(item, category, tint)
+    sprite, width, height = bundle(batch, category, tint) if batch else gear_sprite(item, category, tint)
     ox, oy = LEFT[0], 14
     rng = random.Random(len(sprite))
     columns = reward_columns(gold)
@@ -578,10 +591,13 @@ def salvage_words(canvas, item, facts, clock, hovered, held, t=None):
     left, right = LEFT
     gold, dust, number = facts["gold"], facts["dust"], facts["number"]
     counted = 1.0 if t is None else ease_both(span(t, BREAK + .3, BREAK + 1.0))
-    if t is None:
-        canvas.center_spans(24, left + 2, right - 2, [("Salvage ", ROSE, True), (shorten(item.name, 48), mix(INK, facts["tint"], .55), True), ("?", ROSE, True)])
-    else:
+    if t is not None:
         canvas.center(24, left + 2, right - 2, "Salvaged!", mix(GOLD, WHITE, 1 - span(t, 0, .6)), True)
+    elif "batch" in facts:
+        from Scripts.Screens.forge_scene import count_label
+        canvas.center(24, left, right, count_label(len(facts["batch"]), facts["category"]) + " to salvage", HOT, True)
+    else:
+        canvas.center_spans(24, left + 2, right - 2, [("Salvage ", ROSE, True), (shorten(item.name, 48), mix(INK, facts["tint"], .55), True), ("?", ROSE, True)])
     rewards = ([("◈ Gold", gold, GOLD)] if gold else []) + [("✦ Magic dust", dust, BLUE)]
     lamp = 0 if t is None else math.sin(math.pi * counted) * .5
     for middle, (label, amount, ink) in zip(reward_columns(gold), rewards):
@@ -604,7 +620,8 @@ def salvage_words(canvas, item, facts, clock, hovered, held, t=None):
         if shown > 0:
             canvas.center_spans(33, left + 2, right - 2, [(part[0], mix(under, part[1], shown), *part[2:]) for part in owned])
         return
-    canvas.center(30, left + 2, right - 2, f"This {facts['label']} is gone for good afterwards.", MUTED)
+    if "batch" not in facts:
+        canvas.center(30, left + 2, right - 2, "Backspace again for mass salvage", MUTED)
     # The confirmation row fills like molten metal while the key is held.
     fill = held * (right - left - 1)
     for index in range(right - left - 1):
@@ -614,7 +631,8 @@ def salvage_words(canvas, item, facts, clock, hovered, held, t=None):
     canvas.center_spans(ACTION_ROW, left + 2, right - 2, [
         (facts["gesture"] + " ", INK), (facts["confirm"], WHITE if held else mix(ROSE, WHITE, glow * .6), True),
         (" to salvage", WHITE if hovered == "confirm" else INK, hovered == "confirm")])
-    _footer(canvas, facts["back"], f"← Keep this {facts['label']}", hovered)
+    if "batch" not in facts:
+        _footer(canvas, facts["back"], f"← Keep this {facts['label']}", hovered)
 
 
 def target(event, action):
@@ -636,3 +654,89 @@ def target(event, action):
         if TRACK[0] <= x <= TRACK[1]:
             return "track", (x - TRACK[0]) / (TRACK[1] - TRACK[0])
     return "panel"
+
+
+def mass_salvage_canvas(picker, clock, broken=None):
+    """The cabinet and the hearth are one picture, even while the key repeats."""
+    from Scripts.Screens.canvas import Canvas, draw_title, hint
+    from Scripts.Screens.forge_scene import CARD_ROW, PAGE, RIGHT, tint_of
+
+    facts, category = picker.facts, picker.category
+    marked, selected = picker.marked, picker.selected
+    batch, held = facts["batch"], picker.shown_held
+    canvas = Canvas()
+    canvas.pixels(1, 1, picker.room)
+    draw_title(canvas, 2, 3, "Mass salvage", mix(ROSE, EMBER, .35 + held * .65), clock=clock, right=124)
+    page = picker.order.index(selected) // PAGE
+    first = page * PAGE
+    left, right = RIGHT
+    canvas.spans(7, left, [(WORDS[category][0].capitalize(), INK, True),
+                           (f"  →  Page {page + 1}/{math.ceil(len(picker.order)/PAGE)}", MUTED)])
+    canvas.right(7, right, f"✓ {len(marked)} " + ("salvaged" if broken is not None else "marked"), EMBER, True)
+    for slot, n in enumerate(picker.order[first:first + PAGE]):
+        item = picker.items[n]
+        row = CARD_ROW + slot * 3
+        chosen, active = n in marked, n == selected
+        tint = tint_of(item)
+        edge = mix(EDGE, tint, .25)
+        if chosen:
+            edge = mix(ROSE, HOT, held)
+            for y in range(row, row + 3):
+                cells = canvas.rows[y - 1]
+                for x in range(left - 1, right):
+                    glyph, ink, back, bold = cells[x]
+                    cells[x] = glyph, mix(ink or back, edge, .15), mix(back or ink, edge, .15), bold
+        if n == picker.focus:
+            edge = mix(edge, WHITE, .42)
+        if active:
+            edge = HOT if picker.pending else WHITE
+        canvas.box(row, left, row + 2, right, edge, clear=False)
+        if chosen:
+            canvas.put(row, left + 3, " ✓ Salvaged " if broken is not None else " ✓ Salvage ", HOT, True)
+        if active:
+            canvas.put(row + 1, left + 1, "→", HOT, True)
+        if n in picker.blocked:
+            values = [(picker.blocked[n], MUTED)]
+        else:
+            gold, dust = picker.rewards[n]
+            values = ([(f"◈ {facts['number'](gold)}  ", GOLD)] if gold else []) + [(f"✦ {facts['number'](dust)}", BLUE)]
+        col = right - 1 - sum(len(part[0]) for part in values)
+        canvas.spans(row + 1, left + 3, [(picker.icons[n] + " ", INK),
+                      (shorten(item.name, max(3, col - left - 8)), mix(INK, tint, .38) if active or chosen else MUTED, active or chosen)],
+                     col - left - 4)
+        canvas.spans(row + 1, col, values)
+    if broken is None:
+        hint(canvas, 35, left, right - 14, (("↑ ↓", "choose"), ("← →", "pages")), EMBER)
+        canvas.put(35, right - 13, "[F] Filters" + (" ✓" if picker.filters else ""), EMBER, True)
+
+    item = picker.items[selected]
+    tint = tint_of(batch[-1] if batch else item) if category != "Fragments" else BLUE
+    facts["tint"] = tint
+    picture = salvage_scene(category, tint, clock, held, broken, item, batch[-PAGE:])
+    if clock and batch and broken is None:
+        age = time.monotonic() - picker.changed
+        if age < .48:
+            shown = min(PAGE, len(batch))
+            sparks(picture, MIDDLE + min(12, 63 // shown) * (shown - 1) / 2, HOVER + 3, age / .48, 18, 12, len(batch))
+    draw_frame(canvas, picture, (23, 31, 33) if broken is None else (23, 31), room=picker.room)
+    if broken is not None:
+        canvas.pixels(1, 1, treasure(category, tint, broken, facts["gold"], item, batch))
+    if batch:
+        salvage_words(canvas, item, facts, clock, None, held, broken)
+    else:
+        canvas.center(25, *LEFT, shorten(item.name, 56), mix(INK, tint, .55), True)
+        canvas.center(28, *LEFT, "Choose the gear to break down", INK, True)
+        canvas.center(29, *LEFT, "Marked pieces will gather on the anvil", MUTED)
+        canvas.center(32, *LEFT, picker.blocked.get(selected, "Enter, click or drag to mark gear"), HOT, True)
+    if broken is None:
+        if held:
+            canvas.center(34, *LEFT, "Release to cancel  ·  Salvage is permanent", ROSE, True)
+        elif batch:
+            action = "unmark" if selected in marked else "mark"
+            if selected in picker.blocked:
+                canvas.center(34, *LEFT, f"{picker.blocked[selected]}  ·  Esc to cancel", MUTED)
+            else:
+                hint(canvas, 34, LEFT[0] + 1, LEFT[1] - 1, (("Enter / click", action), ("Drag", "across gear"), ("Esc", "cancel")), ROSE)
+        else:
+            _footer(canvas, facts["back"], "← Back to your " + WORDS[category][0], None)
+    return canvas

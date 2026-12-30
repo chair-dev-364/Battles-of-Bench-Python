@@ -1,6 +1,14 @@
-"""Text console preferences."""
+"""Developer shortcuts and text console preferences."""
 
 SETTINGS = [
+    {
+        "name": "Developer shortcuts",
+        "attr": "debug_shortcuts",
+        "type": "bool",
+        "default": False,
+        "description": "Console (K), data editor (T), test menus, and in your bag duplicate (Ctrl+D), erase (Ctrl+X) and edit (E). They change your save!",
+        "accepted": ["Off", "On"],
+    },
     {
         "name": "Console autocomplete",
         "attr": "console_autocomplete",

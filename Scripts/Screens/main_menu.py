@@ -186,7 +186,7 @@ def mainmenu():
             sound("scene_bench", channel="sfx")
             stage.hurry()
             continue
-        if pressed == "ctrl/o":
+        if setting.debug_shortcuts and pressed == "ctrl/o":
             from Scripts.Tools.debug import sound_effects_tester
 
             game.goto = sound_effects_tester
@@ -212,10 +212,10 @@ def mainmenu():
         if pressed == "f":
             game.goto = pond
             return
-        if pressed == "4":
+        if setting.debug_shortcuts and pressed == "4":
             game.goto = level_tester
             return
-        if pressed == "5":
+        if setting.debug_shortcuts and pressed == "5":
             game.goto = test_menu
             return
         if pressed == "t" and time.monotonic() < held:

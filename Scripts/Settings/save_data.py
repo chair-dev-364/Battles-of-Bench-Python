@@ -1,4 +1,4 @@
-"""Save recovery preferences."""
+"""Save recovery preferences, and moving saves to another computer."""
 
 BACKUP_COUNT = {
     "name": "Automatic backups to keep",
@@ -22,6 +22,24 @@ SETTINGS = [
         "default": "",
         "persistent": False,
         "description": "Create, restore, and delete backups, recover deleted profiles, and set automatic backup retention.",
+        "accepted": ["Enter", "Click"],
+    },
+    {
+        "name": "Export save",
+        "attr": "export_save",
+        "type": "action",
+        "default": "",
+        "persistent": False,
+        "description": "Puts all your saves and settings into one .bench file. Import it on another computer, or on the website, to go on playing there.",
+        "accepted": ["Enter", "Click"],
+    },
+    {
+        "name": "Import save",
+        "attr": "import_save",
+        "type": "action",
+        "default": "",
+        "persistent": False,
+        "description": "Replaces all saves and settings with the ones from a .bench file. The file is checked first, and your current saves are kept in a safety copy.",
         "accepted": ["Enter", "Click"],
     },
     {

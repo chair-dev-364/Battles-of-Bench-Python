@@ -114,10 +114,11 @@ class _Look:
         return event.lower() if isinstance(event, str) and event != "TIMEOUT" else event
 
 
-def pick_card(title, choices, ground, *, ink=GOLD, words=(), keys=(), extra=(), first=0, leave=True, refused=None):
+def pick_card(title, choices, ground, *, ink=GOLD, words=(), keys=(), extra=(), first=0, leave=True, refused=None, leads_on=()):
     """Lay cards out until one is taken. Returns its place, a key from extra, or None for leaving.
 
     refused(place) gives a reason why a card cannot be taken. words may be a function of the place.
+    The places in leads_on open another question, so nothing is picked up yet.
     """
     look, chosen, note, shown = _Look(), first, "", None
     _cue("cave_cards")
@@ -161,6 +162,8 @@ def pick_card(title, choices, ground, *, ink=GOLD, words=(), keys=(), extra=(), 
                 note = reason
                 _cue("scene_refuse")
                 continue
+            if taken in leads_on:
+                return taken
             _cue("cave_take")
             if look.animated:
                 play_frames(.5 / max(.1, api.animation_rate()), lambda t: show(taken=t), skip=_skip, fps=40)
