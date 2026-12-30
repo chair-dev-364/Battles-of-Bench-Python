@@ -214,10 +214,10 @@ def _classes(pixels, told, clock):
         hand = art.draw_hero(pixels, middle - 6, 38 - hop, stops, clock=clock + index, hand=(11, 13), kind=kind, flash=0 if focused else .5, flash_color=(28, 27, 38))
         art.draw_weapon(pixels, *hand, 62, hero.arms, glow=hero.color if focused else None, alpha=1 if focused else .5)
         if kind == told.get("kind") and since < 1:
-            told["pace"] = 1 / 30
+            told["busy"] = True
             ring(pixels, middle, 30, 4 + 18 * span(since, 0, .8), hero.color, 1 - span(since, 0, .8), .3)
         elif since > 1:
-            told.pop("pace", None)
+            told.pop("busy", None)
 
 
 DISPLAYS = {1: _attributes, 2: _equipment, 3: _classes, 4: _studio, 5: _trophies}

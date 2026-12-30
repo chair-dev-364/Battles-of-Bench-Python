@@ -18,6 +18,7 @@ import shutil
 from Scripts.sort import ITEM_FILE_PATTERN, sort_inventory, sort_item_category
 import time
 from Scripts.Screens import gear_scene, store_scene
+from Scripts.Screens.canvas import busy_frame
 from Scripts.Screens.armoury import armoury
 from Scripts.Screens.living import aside, living, notes
 from Scripts.Screens.rooms import explore
@@ -1747,14 +1748,14 @@ def _weapons_menu():
             redraw = False
             last_shine_frame = now
         animate = bool(items) and animations_enabled() and getattr(setting, "text_shine", True)
-        if animate and now - last_shine_frame >= 1 / 30:
+        if animate and now - last_shine_frame >= busy_frame():
             label = weapon_card_line(items[selected], selected, True, shine_offset, equipped=str(selected) in equipped_ids)
             row = 9 + (position - begin) * 3
             with terminal_frame():
                 print(f"\033[{row};76H{label}", end="")
             last_shine_frame = now
         if animate:
-            timeout = max(0, 1 / 30 - (time.monotonic() - last_shine_frame))
+            timeout = max(0, busy_frame() - (time.monotonic() - last_shine_frame))
         else:
             timeout = None
         pressed = key(timeout=timeout, mouse=getattr(setting, "mouse_controls", False), hover=True)

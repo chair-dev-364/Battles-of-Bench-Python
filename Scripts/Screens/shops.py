@@ -149,7 +149,7 @@ def _shop(kind):
             stage.show(scene.shop_canvas(kind, look, time.monotonic() - opened if animated else 0.0, bought, t))
 
         if animated:
-            play_frames(length / max(.1, animation_rate()), lambda part: moment(part * length), skip=pressed, fps=30)
+            play_frames(length / max(.1, animation_rate()), lambda part: moment(part * length), skip=pressed)
         chimes.clear()
         read.linger(lambda: moment(length + 9), stage.pace, target, str(amount), animated=animated, mouse=getattr(setting, "mouse_controls", False))
         random.shuffle(PRAISE)

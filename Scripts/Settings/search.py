@@ -19,6 +19,7 @@ SEARCH_TERMS = {
     "battle_health_display": "enemy hp health hit points healthbar bar number monster life",
     "rainbow_text": "rainbow colorful colourful colours colors spectrum multicolor text letters",
     "text_shine": "shine shining glow shimmer sparkle sweep highlight bright text letters",
+    "max_fps": "max fps frame rate framerate frames per second smooth smoothness performance lag stutter limit cap speed test benchmark hz",
     "animation_speed": "animation animations speed fast faster slow slower multiplier playback timing 0.5x 1x 2x",
     "menu_transitions": "transition transitions screen wipe fade menu switching movement",
     "disable_startup_animation": "skip profile selection load active latest current save profile launch menu",
@@ -65,7 +66,7 @@ SEARCH_TERMS = {
     "menu_right": "right arrow navigation menu movement key keyboard binding",
     # saves and developer tools
     "browse_backups": "backup backups count retention automatic autosave manual create delete recover restore preview deleted profiles snapshot archive",
-    "clear_screen_setup": "clear screen setup screensetup window check size frame first start again",
+    "clear_screen_setup": "clear screen setup screensetup speed test benchmark fps window check size frame first start again",
     "clear_setup": "clear setup welcome first start intro dialogue new save again",
     "reset_daily": "reset daily day countdown countdowns timer cooldown charges covered trade goblin goods knight gem again",
     "reset_item_levels": "reset item items weapon weapons gear level levels refinement refine 1 one back",

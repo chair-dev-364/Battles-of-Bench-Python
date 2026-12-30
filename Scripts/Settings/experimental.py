@@ -6,7 +6,7 @@ def _action(name, attr, description):
 
 
 SETTINGS = [
-    _action("Clear the window check", "clear_screen_setup", "Shows the window check again the next time you start the game."),
+    _action("Clear the window check", "clear_screen_setup", "Shows the window check and the speed test again the next time you start the game."),
     _action("Clear the first setup", "clear_setup", "Shows the welcome again the next time you start the game. It begins a new save on the first free shelf and leaves your other saves alone."),
     _action("Reset all item levels", "reset_item_levels", "Puts every item of the current save back to level 1, and weapons to refinement 1. Awakenings are undone. Nothing is refunded. A backup is made first."),
     _action("Reset all daily countdowns", "reset_daily", "Gives back every daily charge at once: covered trades, goblin deliveries and the knight's gems. The goblins also bring new goods."),

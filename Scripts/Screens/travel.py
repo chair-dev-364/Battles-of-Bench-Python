@@ -170,7 +170,7 @@ def _vanish(view):
     if view.animated:
         def blink(part):
             view.stage.show(lookout.lookout_canvas(view.chosen, view.clock(), **view.look()).fade(1 - part, (226, 240, 255) if part < .5 else (12, 12, 17)))
-        play_frames(.4 / max(.1, game_api.animation_rate()), blink, fps=40)
+        play_frames(.4 / max(.1, game_api.animation_rate()), blink)
 
 
 def travel_map():
@@ -179,7 +179,7 @@ def travel_map():
     view = _Map(here)
     _cue("scene_lookout")
     if view.animated:
-        play_frames(.95 / max(.1, game_api.animation_rate()), view.draw, skip=_skip, fps=40)
+        play_frames(.95 / max(.1, game_api.animation_rate()), view.draw, skip=_skip)
     while True:
         if view.stage.due(view.look()["moved"] < 1):
             view.draw()
@@ -279,7 +279,7 @@ def _plan_station(view):
         def lay_track(part):
             look = {**view.look(), "stations": before, "facts": ("Building the station",), "entry": None}
             view.stage.show(lookout.lookout_canvas(view.chosen, view.clock(), laying=(name, part), **look))
-        play_frames(3.2 / max(.1, game_api.animation_rate()), lay_track, skip=_skip, fps=30)
+        play_frames(3.2 / max(.1, game_api.animation_rate()), lay_track, skip=_skip)
     _cue("scene_opened")
     view.cheerful, view.notice = True, "The station is open. The first train is waiting!"
 
@@ -324,7 +324,7 @@ def _signed(view, paper, agree):
                 return False
             _cue("scene_stamp")
             if view.animated:
-                play_frames(.9 / max(.1, game_api.animation_rate()), lambda part: show(part * .9), skip=_skip, fps=40)
+                play_frames(.9 / max(.1, game_api.animation_rate()), lambda part: show(part * .9), skip=_skip)
             return True
 
 
@@ -338,7 +338,7 @@ def _board_train(stage, stops, goal, origin):
             _cue(*waiting.pop(0)[1:])
         stage.show(station.station_canvas(t, time.monotonic() - began, stops, goal, origin))
 
-    play_frames(station.SECONDS / max(.1, game_api.animation_rate()), draw, skip=_skip, fps=30)
+    play_frames(station.SECONDS / max(.1, game_api.animation_rate()), draw, skip=_skip)
     return not waiting
 
 
@@ -358,7 +358,7 @@ def ride_train(goal="Evergreen City", origin="Newfair"):
             _cue(*waiting.pop(0)[1:])
         stage.show(ride.ride_canvas(part, time.monotonic() - began, stops, end=end, goal=goal, tone=tone, begin=begin, origin=origin))
 
-    if play_frames(ride.seconds(end, begin) / max(.1, game_api.animation_rate()), draw, skip=_skip, fps=30):
+    if play_frames(ride.seconds(end, begin) / max(.1, game_api.animation_rate()), draw, skip=_skip):
         # The brakes are heard even after a nap, unless they already were.
         if any(name == "scene_arrive" for _, name, _ in waiting):
             _cue("scene_arrive")
@@ -383,7 +383,7 @@ def evergreen_city():
         stage.show(city.city_canvas(clock, chosen=chosen, appear=appear, stops=stops, back=back))
 
     if animated:
-        play_frames((.35 if returning else .7) / max(.1, game_api.animation_rate()), draw, skip=_skip, fps=30)
+        play_frames((.35 if returning else .7) / max(.1, game_api.animation_rate()), draw, skip=_skip)
     while True:
         if stage.due():
             draw()

@@ -110,7 +110,7 @@ class _Look:
         return time.monotonic() - self.began if self.animated else 99.0
 
     def read(self, busy=False):
-        event = key(timeout=.035 if busy and self.animated else self.stage.pace() if self.animated else None, mouse=_mouse(), hover=True)
+        event = key(timeout=self.stage.pace(busy) if self.animated else None, mouse=_mouse(), hover=True)
         return event.lower() if isinstance(event, str) and event != "TIMEOUT" else event
 
 
@@ -166,7 +166,7 @@ def pick_card(title, choices, ground, *, ink=GOLD, words=(), keys=(), extra=(), 
                 return taken
             _cue("cave_take")
             if look.animated:
-                play_frames(.5 / max(.1, api.animation_rate()), lambda t: show(taken=t), skip=_skip, fps=40)
+                play_frames(.5 / max(.1, api.animation_rate()), lambda t: show(taken=t), skip=_skip)
             return taken
 
 
@@ -375,7 +375,7 @@ def _fade(canvas, closing):
     if not api.animations_enabled():
         return
     stage = Stage()
-    play_frames(.2 / max(.1, api.animation_rate()), lambda t: stage.show(canvas.fade(1 - ease_both(t) if closing else ease_both(t), (6, 7, 12))), fps=40)
+    play_frames(.2 / max(.1, api.animation_rate()), lambda t: stage.show(canvas.fade(1 - ease_both(t) if closing else ease_both(t), (6, 7, 12))))
 
 
 def cave_room():
@@ -547,7 +547,7 @@ def welcome_to(trip):
     _cue(f"cave_{region.key}")
     draw = lambda t: look.stage.show(cards.region_canvas(ground, region, scene.setting(trip), look.clock(), t))
     if look.animated:
-        play_frames(3.4 / max(.1, api.animation_rate()), draw, skip=_skip, fps=30)
+        play_frames(3.4 / max(.1, api.animation_rate()), draw, skip=_skip)
     else:
         draw(.5)
         key(timeout=2.5, mouse=_mouse())
@@ -561,7 +561,7 @@ def fuse(trip, name, before, ground):
     _cue("cave_fuse")
     draw = lambda t: look.stage.show(cards.fusing_canvas(ground, *parts, whole, look.clock(), t))
     if look.animated:
-        play_frames(3.2 / max(.1, api.animation_rate()), draw, skip=_skip, fps=40)
+        play_frames(3.2 / max(.1, api.animation_rate()), draw, skip=_skip)
     draw(1.0)
     key(timeout=1.4 if look.animated else 2.5, mouse=_mouse())
 
@@ -985,7 +985,7 @@ def melody(trip, visit, name):
     listen()
     while True:
         show()
-        event = key(timeout=.04, mouse=_mouse(), hover=True)
+        event = key(timeout=look.stage.pace(True), mouse=_mouse(), hover=True)
         event = event.lower() if isinstance(event, str) and event != "TIMEOUT" else event
         struck = None
         if isinstance(event, dict):

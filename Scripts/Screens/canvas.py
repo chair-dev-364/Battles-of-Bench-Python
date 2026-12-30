@@ -35,6 +35,13 @@ def _option(name, default):
     return value if isinstance(value, bool) else default
 
 
+def busy_frame():
+    """Seconds between frames while something moves, from the Max FPS setting."""
+    game = sys.modules.get("Scripts.functions")
+    value = getattr(getattr(game, "setting", None), "max_fps", 30)
+    return 1 / (max(30, min(180, value)) if isinstance(value, (int, float)) else 30)
+
+
 def high_contrast():
     return _option("high_contrast_colors", False)
 
@@ -339,8 +346,8 @@ def read_text(text):
 
 # Within this many seconds every row is sent with its exact colors once.
 EXACT = 1.6
-# Seconds between frames while something moves, and while only the scenery does.
-BUSY_FRAME, CALM_FRAME = 1 / 30, 1 / 12
+# Seconds between frames while only the scenery moves. busy_frame is for everything else.
+CALM_FRAME = 1 / 12
 # A color this close to the one on screen is not worth sending.
 CLOSE = 5
 
@@ -377,6 +384,8 @@ class Stage:
         self.stream = None
         # The row whose exact colors are due next, and when the last frame went out.
         self.exact, self.drawn = 0.0, 0.0
+        # When the last frame was due, and the seconds that follow it.
+        self.slot, self.frame = 0.0, CALM_FRAME
         self.hurried = True
 
     def reset(self):
@@ -395,7 +404,7 @@ class Stage:
         """
         from Scripts import console_input
 
-        return self.hurried or not console_input.hovering() or time.monotonic() - self.drawn >= (BUSY_FRAME if busy else CALM_FRAME) - .002
+        return self.hurried or not console_input.hovering() or time.monotonic() - self.drawn >= (busy_frame() if busy else CALM_FRAME) - .002
 
     def cover(self, top, left, bottom, right):
         """Take over one part of a screen that is already drawn.
@@ -410,8 +419,10 @@ class Stage:
         """How long to wait for input. Calm scenery needs fewer frames than motion."""
         from Scripts.Screens import award_popup
 
-        frame = BUSY_FRAME if busy or award_popup.active() else CALM_FRAME
-        return max(.001, min(frame, self.drawn + frame - time.monotonic()))
+        frame = busy_frame() if busy or award_popup.active() else CALM_FRAME
+        self.frame = frame
+        # The time it takes to draw is part of the frame, so slow scenes keep the rate too.
+        return max(.001, min(frame, self.slot + frame - time.monotonic()))
 
     def show(self, canvas):
         from Scripts.Screens import award_popup
@@ -428,6 +439,8 @@ class Stage:
             goal = self.exact + min(1.0, (now - self.drawn) / EXACT) * HEIGHT
             canvas = settled(canvas, self.shown, {row % HEIGHT for row in range(int(self.exact), int(goal))})
             self.exact = goal % HEIGHT
+        due = self.slot + self.frame
+        self.slot = due if 0 <= now - due < self.frame else now
         self.drawn, self.hurried = now, False
         text = canvas.paint(self.shown)
         self.shown = canvas
@@ -834,16 +847,19 @@ def caption(canvas, row, parts, left=1, right=WIDTH):
     lay(canvas, row, left + (right - left + 1 - size) // 2, parts)
 
 
-def play_frames(duration, draw, *, skip=None, fps=30):
+def play_frames(duration, draw, *, skip=None):
     """Call draw(progress) until duration has passed. skip() may end it early."""
-    started = time.monotonic()
+    started = due = time.monotonic()
+    frame = busy_frame()
     while True:
         now = time.monotonic()
         progress = 1.0 if duration <= 0 else min(1.0, (now - started) / duration)
         draw(progress)
         if progress >= 1:
             return False
-        wait = max(.001, min(1 / fps - (time.monotonic() - now), started + duration - time.monotonic()))
+        # Counting from the last due time keeps small delays from adding up. A slow frame is not made up for.
+        due = max(due + frame, now)
+        wait = max(.001, min(due, started + duration) - time.monotonic())
         if skip is None:
             time.sleep(wait)
         elif skip(wait):

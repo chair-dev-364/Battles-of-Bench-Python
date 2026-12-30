@@ -313,7 +313,7 @@ def battle_lose():
     _cue("duel_lose")
     if animated:
         rate = max(.1, animation_rate())
-        play_frames(timing.end / rate, lambda part: draw(part * timing.end), skip=_skip_requested, fps=40)
+        play_frames(timing.end / rate, lambda part: draw(part * timing.end), skip=_skip_requested)
         cues.clear()
         ticked = timing.end
     settled = time.monotonic()
@@ -469,7 +469,7 @@ def battle_win():
     _cue(f"duel_win_{victory.tier}")
     if animated:
         rate = max(.1, animation_rate())
-        play_frames(timing.end / rate, lambda part: draw(part * timing.end), skip=_skip_requested, fps=40)
+        play_frames(timing.end / rate, lambda part: draw(part * timing.end), skip=_skip_requested)
         cues.clear()
         ticked = timing.end
     settled = time.monotonic()
@@ -657,7 +657,7 @@ def battle_preparation():
             appear=span(now, opened, opened + .75) if animated else 1.0,
             change=span(now, changed, changed + .32) if animated else 1.0,
         ))
-        pressed = key(timeout=.035 if animated else None, mouse=getattr(setting, "mouse_controls", False), hover=True)
+        pressed = key(timeout=_stage.pace(True) if animated else None, mouse=getattr(setting, "mouse_controls", False), hover=True)
         if isinstance(pressed, dict):
             hovered = preparation_target(pressed, len(enemies))
             if pressed.get("event") == "wheel" and pressed.get("delta"):
@@ -719,7 +719,7 @@ def encounter_arrival():
             shot = direct("enter", "finish", t, enemy.name)
             shot.also = {id(foe): Actor(x=shot.foe.x * (1 + .4 * index)) for index, foe in enumerate(fight.foes)}
             _render_combat(True, shot=shot, banner=max(t, .001))
-        play_frames(2.1 / max(.1, animation_rate()), draw, skip=_skip_requested, fps=40)
+        play_frames(2.1 / max(.1, animation_rate()), draw, skip=_skip_requested)
 
 
 def _render_combat(player_turn=False, *, shot=None, view=None, focus=None, banner=0.0, heading=""):
@@ -862,7 +862,7 @@ def animate(move, beat, *, amount=0, critical=False, prevented=0, blows=1, foe=N
                 view[side, "ghost"] = old + (after[side] - old) * faded
         _render_combat(mine, shot=shot, view=view, banner=max(t, .001) if banner else 0.0, heading=banner)
 
-    play_frames(seconds, draw, skip=_skip_requested, fps=40)
+    play_frames(seconds, draw, skip=_skip_requested)
     if beat != "windup":
         _shown_health.update(after)
 
@@ -1279,7 +1279,7 @@ def battle_decision(title, lines, options, shop=False, **scene):
         if animated or drawn != current:
             draw(appear=span(time.monotonic(), opened, opened + .8) if animated else 1.0)
             drawn = current
-        event = key(timeout=.04 if animated else None, mouse=getattr(setting, "mouse_controls", False), hover=True)
+        event = key(timeout=_stage.pace(True) if animated else None, mouse=getattr(setting, "mouse_controls", False), hover=True)
         if isinstance(event, dict):
             target = decision_target(event, len(options), shop)
             clicked = _left_click(event)

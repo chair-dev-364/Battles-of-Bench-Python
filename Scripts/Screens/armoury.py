@@ -318,9 +318,9 @@ def armoury(clock, told):
         spot, at = told.get("latched", (None, -9.0))
         since = time.monotonic() - at if clock and spot == (key or (None,))[0] else LOCK
         if since < LOCK:
-            told["pace"] = 1 / 30
+            told["busy"] = True
         else:
-            told.pop("pace", None)
+            told.pop("busy", None)
         _latch(pixels, int(getattr(item, "locked", 0) or 0) == 1, since, hover)
     pixels.rect(25, 45, 12, 1, (10, 8, 14), .35)
     from Scripts.Screens.home_scene import flipped_hero

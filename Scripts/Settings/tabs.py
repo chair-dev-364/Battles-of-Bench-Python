@@ -27,7 +27,7 @@ CATEGORY_ACCENTS = {
 SECOND_TAB_SETTINGS = {
     BATTLE_CATEGORY: {"player_health_display", "battle_health_display", "battle_details",
                       "battle_log", "battle_short_action_log", "victory_celebration"},
-    APPEARANCE_CATEGORY: {"rainbow_text", "text_shine", "animation_speed", "menu_transitions"},
+    APPEARANCE_CATEGORY: {"rainbow_text", "text_shine", "animation_speed", "max_fps", "menu_transitions"},
     ACCESSIBILITY_CATEGORY: {"confirmation_method", "auto_advance_dialogue"},
 }
 

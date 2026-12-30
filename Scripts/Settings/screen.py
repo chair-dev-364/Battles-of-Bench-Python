@@ -185,6 +185,8 @@ def run_settings_action(item):
         if item["attr"] in ("clear_screen_setup", "clear_setup"):
             check = item["attr"] == "clear_screen_setup"
             clear_setup_file("screensetup" if check else "setup")
+            if check:
+                clear_setup_file("speedtest")
             settings_editor.message = f"The {'window check' if check else 'welcome'} shows again at the next start."
             sound("map_switch3")
         elif item["attr"] == "reset_daily":
@@ -582,7 +584,7 @@ def settings_screen():
     from Scripts.functions import (
         animation_rate, animations_enabled, bind, blank, bold, d, draw_box_text,
         game, menu_navigation_key, move, rainbow, reset, rgb, setting, settings_editor, shine,
-        sound, unbold, visible_len, x7, x8, xf, xlred,
+        sound, unbold, visible_len, x7, x8, xf, xlred, xlyellow,
     )
 
 
@@ -742,6 +744,15 @@ def settings_screen():
 
         def audio_test_active():
             return test_audio_visible and time.monotonic() < getattr(d, "settings_audio_test_until", 0)
+
+        def draw_value_description(item, value, description):
+            """The description of a setting, or its warning while the value is above the safe range."""
+            blank(33, 22, 34, 95)
+            limit = item.get("warn_above")
+            if limit is not None and value is not None and value > limit:
+                draw_settings_description("⚠ " + item["warning"].format(limit=limit), xlyellow)
+            else:
+                draw_settings_description(description, xf)
 
         def draw_slider_setting_value(item, raw_value, row, selected, flash=False):
             with terminal_frame((row + 1, SETTINGS_COL + 2, row + 1, SETTINGS_COL + BOX_WIDTH - 1), synchronized=False):
@@ -1010,7 +1021,8 @@ def settings_screen():
                         for key_item in page:
                             message = message.replace(f"assigned to {key_item['attr']}.", f"assigned to {key_item['name']}.")
                     description = message + " " + description
-                draw_settings_description(description, xf)
+                live = settings_editor.value if settings_editor.active and settings_editor.item is current else getattr(setting, current["attr"], None)
+                draw_value_description(current, live, description)
             else:
                 settings_category = CATEGORY_NAMES
                 settings_category_descriptions = CATEGORY_DESCRIPTIONS
@@ -1204,6 +1216,8 @@ def settings_screen():
                             if mouse_event == "drag":
                                 row = SETTINGS_ROW + (d.settings_cursor - 1 - d.settings_scroll) * BOX_HEIGHT
                                 draw_slider_setting_value(item, value, row, selected=True)
+                                if "warn_above" in item:
+                                    draw_value_description(item, value, setting_description(item))
                         if mouse_event == "up":
                             d.settings_slider_dragging = False
                             d.settings_click_sound = False
@@ -1736,6 +1750,8 @@ def settings_screen():
                                 focused_row,
                                 selected=True,
                             )
+                            if "warn_above" in settings_editor.item:
+                                draw_value_description(settings_editor.item, settings_editor.value, setting_description(settings_editor.item))
                             continue
                     elif result == "ignored":
                         continue

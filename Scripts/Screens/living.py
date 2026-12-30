@@ -12,7 +12,7 @@ import time
 
 from Scripts import console_input
 from Scripts.Screens import award_popup
-from Scripts.Screens.canvas import BUSY_FRAME, CALM_FRAME, HEIGHT, INK, WIDTH, Canvas, Stage, glyphs, mix
+from Scripts.Screens.canvas import CALM_FRAME, HEIGHT, INK, WIDTH, Canvas, Stage, busy_frame, glyphs, mix
 
 _TOKENS = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[([0-?]*)[ -/]*([@-~])|\x1b(#[3456]|.)|([^\x00-\x1f\x7f]+)|(.)", re.S)
 _BASE = ((12, 12, 12), (205, 60, 60), (80, 190, 90), (200, 180, 70), (80, 110, 220), (190, 80, 190), (70, 190, 190), (193, 193, 193))
@@ -258,7 +258,7 @@ class Living:
     @property
     def pace(self):
         """Seconds between pictures of the scene. A screen may ask for a slower one."""
-        return BUSY_FRAME if award_popup.active() else self.notes.get("pace", CALM_FRAME)
+        return busy_frame() if award_popup.active() or self.notes.get("busy") else CALM_FRAME
 
     def answer(self):
         """A key was pressed, so what it changes is shown as soon as it is printed."""

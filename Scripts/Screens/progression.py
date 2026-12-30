@@ -88,7 +88,7 @@ def show_level_up(before, after):
 
     sound("scene_color" if rise.color else "scene_level", channel="sfx")
     if animated:
-        play_frames(scene.END / max(.1, animation_rate()), lambda part: draw(part * scene.END), skip=pressed, fps=40)
+        play_frames(scene.END / max(.1, animation_rate()), lambda part: draw(part * scene.END), skip=pressed)
     settled = time.monotonic()
     while True:
         draw(scene.END + (time.monotonic() - settled if animated else 0))

@@ -25,6 +25,7 @@ SIMPLE_DESCRIPTIONS = {
     "forfeit": "Choose the key used to give up a battle, which counts as a defeat.",
 
     # Look & feel
+    "max_fps": "Choose how smooth animations are, from 30 to 180 FPS. Higher needs a faster computer.",
     "animation_speed": "Choose animation speed from 0.5x to 2x. 1x is the usual speed.",
     "slider_defaults": "Highlight the gap between a slider and its starting value.",
     "rainbow_text": "Important text receives a rainbow effect when you turn this on.",
@@ -66,7 +67,7 @@ SIMPLE_DESCRIPTIONS = {
 
     # Save & data
     "browse_backups": "Manage saved copies and recover deleted profiles.",
-    "clear_screen_setup": "Show the window check at the next start.",
+    "clear_screen_setup": "Show the window check and the speed test at the next start.",
     "clear_setup": "Show the welcome and begin a new save at the next start.",
     "reset_daily": "Give back every daily charge at once.",
     "reset_item_levels": "Put every item back to level 1 and refinement 1, and undo awakenings.",

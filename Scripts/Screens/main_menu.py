@@ -63,7 +63,7 @@ def _open_village(stage, curtain, picture):
     game.house_music_playing = False
     if animations_enabled() and setting.effective_setting("menu_transitions"):
         focus = scene.PLACES["1"][4]
-        play_frames(seconds, lambda part: stage.show(scene.iris(curtain, picture(), part, (focus[0], focus[1] - 6))), fps=40)
+        play_frames(seconds, lambda part: stage.show(scene.iris(curtain, picture(), part, (focus[0], focus[1] - 6))))
 
 
 def mainmenu():

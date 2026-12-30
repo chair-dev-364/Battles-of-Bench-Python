@@ -147,7 +147,7 @@ def skillie_hq():
         nonlocal sky, shown_at
         if animated and setting.effective_setting("menu_transitions"):
             sound("scene_sky" if up else "scene_sky .8", channel="sfx")
-            play_frames(CLIMB / max(.1, animation_rate()), lambda t: stage.show(scene.class_canvas(room, clock(), clamp(t if up else 1 - t, .001, .999))), fps=30)
+            play_frames(CLIMB / max(.1, animation_rate()), lambda t: stage.show(scene.class_canvas(room, clock(), clamp(t if up else 1 - t, .001, .999))))
         else:
             sound("map_switch2" if up else "map_switch3", channel="sound")
         sky, shown_at = up, clock()

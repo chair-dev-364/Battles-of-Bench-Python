@@ -8,7 +8,7 @@ from Scripts.Screens import awaken_scene as wake, batch_upgrade as batch, cave_c
 from Scripts.Screens import forge_scene as forge, gear_scene as gear
 from Scripts.Screens.armoury import armoury_walls
 from Scripts.Screens.canvas import GOLD, INK, MINT, MUTED, Canvas, draw_title, mix, span
-from Scripts.Screens.gear_dialog import GearDialog
+from Scripts.Screens.gear_dialog import GearDialog, batch_cues
 from Scripts.Screens.inventory_screen import inv_type_icon
 from Scripts.Tools.preview import Clip
 
@@ -159,6 +159,43 @@ def _salvage(category, items):
     return Clip('Salvage: ' + ('gold and dust' if gold else 'dust only'), hold + gear.SALVAGE, draw, cues, still=.89)
 
 
+def _mass_salvage(category, items):
+    """Mark the gear piece by piece, hold, and break all of it."""
+    items = dict(enumerate(items, 1))
+    rewards = {n: game.item_salvage_rewards(item, category) for n, item in items.items()}
+    gold, dust = map(sum, zip(*rewards.values()))
+    large, length, sounds = batch_cues(len(items), gold)
+    step = .16
+    marking = .5 + step * len(items) + .3
+    broken = marking + 1.2
+    facts = dict(category=category, number=game.format_number, confirm='Enter', back='B', gesture='Hold',
+                 label=forge.WORDS[category][1], owned=(75000 + gold, 4500 + dust))
+    picker = SimpleNamespace(category=category, items=items, order=list(items), rewards=rewards, blocked={}, filters={},
+                             icons={n: item.icon or '◆' for n, item in items.items()}, facts=facts, focus=None,
+                             pending=False, changed=-9.0, room=armoury_walls(category, plain=True))
+
+    def picture(t, broken=None):
+        count = max(0, min(len(items), int((t - .5) / step) + 1)) if t >= .5 else 0
+        picker.marked = dict.fromkeys(list(items)[:count])
+        picker.selected, picker.shown_held = max(1, count), span(t, marking, marking + 1.2)
+        facts.update(batch=[items[n] for n in picker.marked], gold=sum(rewards[n][0] for n in picker.marked),
+                     dust=sum(rewards[n][1] for n in picker.marked))
+        return gear.mass_salvage_canvas(picker, t, broken)
+
+    def draw(t):
+        if t < broken:
+            return picture(t)
+        backdrop = picture(broken, None if large else t - broken)
+        return forge.salvage_storm(category, facts, t - broken, backdrop) if large else backdrop
+
+    cues = [(.5 + step * i, 'forge_mark') for i in range(len(items))]
+    cues += _notes((marking + .3 * i, 'forge_crack', .92 + .1 * i) for i in range(1, 4))
+    if large:
+        cues.append((broken, 'forge_storm'))
+    cues += [(broken + at, name) for at, name in sounds]
+    return Clip(f'Mass salvage: {len(items)} {forge.WORDS[category][0]}', broken + length, draw, tuple(cues), still=.97)
+
+
 def _cards(wand):
     choices = [wake.effect_card(awakening.EFFECTS[key]) for key in ('pigeons', 'fog', 'static')]
     words = [[(wand.name, mix(wake.ULTRA, wake.WHITE, .3), True), (' keeps everything it can do, and gains one of these.', INK)],
@@ -200,6 +237,7 @@ def groups():
                            _upgrade('Weapons', (bow, sword), 8), _upgrade('Weapons', weapons, 20), *reveals)),
         ('Batch upgrades', tuple(_batch(category, items, rolls) for category, items in (
             ('Weapons', weapons), ('Bodywear', armor), ('Helmets', helmets), ('Fragments', fragments)))),
-        ('Workshop', (_refine(wand, weapons), _salvage('Weapons', weapons), _salvage('Fragments', fragments))),
+        ('Workshop', (_refine(wand, weapons), _salvage('Weapons', weapons), _salvage('Fragments', fragments),
+                      _mass_salvage('Weapons', weapons[1:5]), _mass_salvage('Weapons', weapons * 3), _mass_salvage('Fragments', fragments * 4))),
         ('Awakening', (_cards(wand), _awaken(wand, 'fog'), _awaken(bow, 'promotion'), _awaken(sword, 'edge'))),
     )

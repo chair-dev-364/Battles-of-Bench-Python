@@ -82,7 +82,7 @@ def player_name_prompt(title="What's your name?", initial="", required_name=None
         opened = time.monotonic()
     while True:
         show(min(1.0, (time.monotonic() - opened) * rate / .5) if animated else 1.0)
-        pressed = key(timeout=.035 if animated else None)
+        pressed = key(timeout=stage.pace(True) if animated else None)
         if not isinstance(pressed, str) or pressed == "TIMEOUT":
             continue
         if pressed == "esc" and cancelable:
@@ -113,7 +113,7 @@ def player_name_prompt(title="What's your name?", initial="", required_name=None
         _cue("scene_quill", .94 + ord(letter) % 9 * .016)
     if animated and not danger:
         _cue("scene_seal")
-        play_frames(1.5 / rate, lambda part: show(signed=part * 1.5), skip=_skip, fps=40)
+        play_frames(1.5 / rate, lambda part: show(signed=part * 1.5), skip=_skip)
     return name.strip()
 
 
@@ -133,7 +133,7 @@ def first_time_setup():
     while True:
         moment = time.monotonic() - began
         stage.show(scene.welcome_canvas(moment * max(.1, animation_rate()) + skipped, moment if animated else 0.0, still=not animated))
-        pressed = key(timeout=.035 if animated else None)
+        pressed = key(timeout=stage.pace(True) if animated else None)
         if not isinstance(pressed, str) or pressed == "TIMEOUT":
             continue
         if pressed.lower() == "a":
@@ -199,11 +199,15 @@ def begin_save(name, kind):
 def startup():
     # check if <cd>/General/screensetup.txt exists
     from Scripts.Screens.launch_menu import launch_menu
-    from Scripts.functions import game
-
+    from Scripts.functions import animations_enabled, game
+    from Scripts.Screens import speed_check
 
     if not os.path.exists("General/screensetup.txt"):
         game.goto = screensetup
+        return
+    # Without animations the frame rate does not matter, so the test can wait.
+    if not os.path.exists(speed_check.DONE) and animations_enabled():
+        game.goto = speed_check.speed_check
         return
     # check if <cd>/General/setup.txt exists
     if not os.path.exists("General/setup.txt"):

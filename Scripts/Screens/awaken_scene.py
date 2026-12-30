@@ -200,7 +200,7 @@ def watch(item, before, effect):
     api.sound("forge_awaken", channel="sfx")
     if animated:
         award_popup.wait(LENGTH / max(.1, api.animation_rate()))
-        play_frames(LENGTH / max(.1, api.animation_rate()), lambda part: stage.show(awaken_canvas(item, before, effect, part * LENGTH, clock())), skip=rooms._skip, fps=40)
+        play_frames(LENGTH / max(.1, api.animation_rate()), lambda part: stage.show(awaken_canvas(item, before, effect, part * LENGTH, clock())), skip=rooms._skip)
         award_popup.wait(0)
     while True:
         stage.show(awaken_canvas(item, before, effect, LENGTH, clock(), last=True, keys=(("Enter", "back to the workshop"),)))

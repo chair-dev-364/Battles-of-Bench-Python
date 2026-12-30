@@ -175,7 +175,7 @@ def welcome(home):
 
     length = timing.end + .3
     if timing.lively:
-        play_frames(length, lambda part: draw(part * length), skip=pressed, fps=30)
+        play_frames(length, lambda part: draw(part * length), skip=pressed)
     draw(length)
     while not pressed(stage.pace() if timing.lively else None):
         cues.clear()

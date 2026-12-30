@@ -81,7 +81,7 @@ def show_rewards(paid, amounts):
         stage.show(scene.reward_canvas(paid, amounts, time.monotonic() - opened if animated else 0.0, t, number=format_number, stops=stops, name=name))
 
     if animated:
-        play_frames(scene.END / max(.1, animation_rate()), lambda part: draw(part * scene.END), skip=_pressed, fps=30)
+        play_frames(scene.END / max(.1, animation_rate()), lambda part: draw(part * scene.END), skip=_pressed)
         del cues[1:]
     else:
         del cues[1:]

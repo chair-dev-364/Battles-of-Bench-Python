@@ -386,7 +386,19 @@ class GearDialog:
         if self.animated:
             self.held = self.shown_held = 1.0
             rate = max(.1, game.animation_rate())
-            play_frames(scene.SALVAGE / rate, lambda part: self.stage.show(self.canvas(time.monotonic() % 3600, broken=part * scene.SALVAGE)), skip=_skip_once_released(), fps=40)
+            play_frames(scene.SALVAGE / rate, lambda part: self.stage.show(self.canvas(time.monotonic() % 3600, broken=part * scene.SALVAGE)), skip=_skip_once_released())
+
+
+def batch_cues(count, gold):
+    """Whether so much gear calls for the whole storm, how long it takes, and its sounds after the start."""
+    large = count > 5
+    strike = 1.2 if large else 0
+    cues = [(strike, "forge_strike_2" if large else "forge_tap"),
+            (strike + .04, "forge_crack"),
+            (strike + (.46 if large else .28), "forge_dust")]
+    if gold:
+        cues.append((strike + (.64 if large else .48), "forge_salvage_coins"))
+    return large, 3.6 if large else scene.SALVAGE, cues
 
 
 class MassSalvage(GearDialog):
@@ -435,20 +447,13 @@ class MassSalvage(GearDialog):
         """Start each sound on its own visual beat, just as in mass upgrading."""
         from Scripts.Screens.forge_scene import salvage_storm
 
-        large = len(self.facts["batch"]) > 5
-        strike = 1.2 if large else 0
-        duration = 3.6 if large else scene.SALVAGE
+        large, duration, cues = batch_cues(len(self.facts["batch"]), self.facts.get("gold"))
         if not self.animated:
             _cue("forge_chime")
             self.wait_for_result(large, duration, self.confirming_key, time.monotonic())
             return
         self.held = self.shown_held = 1
         backdrop = self.canvas(time.monotonic() % 3600) if large else None
-        cues = [(strike, "forge_strike_2" if large else "forge_tap"),
-                (strike + .04, "forge_crack"),
-                (strike + (.46 if large else .28), "forge_dust")]
-        if self.facts["gold"]:
-            cues.append((strike + (.64 if large else .48), "forge_salvage_coins"))
         if large:
             _cue("forge_storm")
 
@@ -477,7 +482,7 @@ class MassSalvage(GearDialog):
             last_key, heard = event.lower(), now
             return fresh
 
-        play_frames(duration / max(.1, game.animation_rate()), draw, skip=skip, fps=40)
+        play_frames(duration / max(.1, game.animation_rate()), draw, skip=skip)
         self.wait_for_result(large, duration, last_key, heard)
 
     def wait_for_result(self, large, duration, last_key, heard):

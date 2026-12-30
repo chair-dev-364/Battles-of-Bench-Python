@@ -189,7 +189,7 @@ def play_forging(stage, rows, category, page, recap, look):
     backdrop = stage.shown
 
     def beat(seconds, paint):
-        return play_frames(seconds / rate, lambda t: stage.show(paint(t)), skip=_skip, fps=40)
+        return play_frames(seconds / rate, lambda t: stage.show(paint(t)), skip=_skip)
 
     _cue("forge_gather")
     if beat(1.75, lambda t: forge.gather_canvas(backdrop, rows, category, page, t, _clock())):
@@ -261,7 +261,7 @@ def run_batch_upgrade(category):
         if not still:
             draw()
         still = False
-        pressed = key(timeout=.035 if animated else None, mouse=mouse, hover=True)
+        pressed = key(timeout=stage.pace(True) if animated else None, mouse=mouse, hover=True)
         wanted = levels
         if isinstance(pressed, dict):
             target = forge.preview_target(pressed)

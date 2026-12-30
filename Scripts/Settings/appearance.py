@@ -71,6 +71,22 @@ SETTINGS = [
         "accepted": "0.5x–2x (1x by default)",
     },
     {
+        "name": "Max FPS",
+        "attr": "max_fps",
+        "type": "slider",
+        "display": "number",
+        "min": 30,
+        "max": 180,
+        "step": 10,
+        "default": 30,
+        "suffix": " FPS",
+        # Values above this come with a warning. The browser version has a lower one.
+        "warn_above": 70,
+        "warning": "Above {limit} FPS the game might stutter or slow down, and it uses more power.",
+        "description": "How many pictures a second animations may use. Higher looks smoother, but needs a faster computer and terminal.",
+        "accepted": "30-180",
+    },
+    {
         "name": "Menu transitions",
         "attr": "menu_transitions",
         "type": "bool",

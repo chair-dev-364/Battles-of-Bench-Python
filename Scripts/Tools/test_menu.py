@@ -75,7 +75,7 @@ def _play(stage, clip, *, playlist=False):
         return True
 
     if animated:
-        if play_frames(clip.seconds / max(.1, api.animation_rate()), draw, skip=pressed, fps=40) or playlist:
+        if play_frames(clip.seconds / max(.1, api.animation_rate()), draw, skip=pressed) or playlist:
             return not stopped
     else:
         draw(clip.still)

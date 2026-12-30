@@ -104,7 +104,7 @@ def _play(length, moment, cues, stage, read, target, name=None):
         moment(part * length)
 
     if animated:
-        play_frames(length / max(.1, api.animation_rate()), step, skip=_pressed, fps=30)
+        play_frames(length / max(.1, api.animation_rate()), step, skip=_pressed)
     if cues:
         # The last sound says how it ended, also after skipping.
         _cue(*cues[-1][1:])
